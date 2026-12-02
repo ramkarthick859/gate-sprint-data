@@ -2,6 +2,7 @@ import streamlit as st
 import json
 import os
 import re
+import io
 import base64
 from datetime import datetime, date
 from fpdf import FPDF
@@ -21,20 +22,20 @@ PAPER_STATE_PATH = f"{REPO_PREFIX}/pyq_paper_state.json"
 PYQ_LOG_PATH = f"{REPO_PREFIX}/pyq_solutions_log.json"
 
 
-def get_secret_or_env(key, default=""):
+def read_secret(key, default=""):
     try:
-        if key in st.secrets:
-            return str(st.secrets[key])
+        if key in st.secrets and st.secrets[key]:
+            return str(st.secrets[key]).strip()
     except Exception:
         pass
-    return os.getenv(key, default)
+    return os.getenv(key, default).strip()
 
 
-def get_github_config():
-    token = get_secret_or_env("GITHUB_TOKEN", "")
-    repo = get_secret_or_env("GITHUB_REPO", "")
-    branch = get_secret_or_env("GITHUB_BRANCH", "main")
-    return token.strip(), repo.strip(), branch.strip()
+# Load credentials strictly from secrets / environment (never rendered in UI)
+GEMINI_API_KEY = read_secret("GEMINI_API_KEY")
+GITHUB_TOKEN = read_secret("GITHUB_TOKEN")
+GITHUB_REPO = read_secret("GITHUB_REPO")
+GITHUB_BRANCH = read_secret("GITHUB_BRANCH", "main") or "main"
 
 
 def gh_headers(token):
@@ -137,8 +138,6 @@ def save_formula_entry_gh(token, repo, branch, day_num, entry_date, subject, tex
                     img_counter += 1
             else:
                 img = Image.open(file).convert("RGB")
-                buf = fitz.BytesIO() if hasattr(fitz, "BytesIO") else None
-                import io
                 img_buf = io.BytesIO()
                 img.save(img_buf, format="PNG")
                 gh_img_path = f"{formula_folder}/day{day_num:02d}_{timestamp}_{img_counter}.png"
@@ -209,56 +208,64 @@ def build_consolidated_pdf_gh(token, repo, branch, start_day, end_day):
         for gh_img_path in entry.get("images", []):
             img_bytes, _ = gh_get_file(token, repo, branch, gh_img_path)
             if img_bytes:
-                import io
                 pdf.image(io.BytesIO(img_bytes), w=175)
                 pdf.ln(4)
 
     return bytes(pdf.output()), [e[1] for e in entries]
 
 
-# --- SIDEBAR: GEMINI & GITHUB SETTINGS ---
+# --- LEFT SIDEBAR: NAVIGATION & NON-SECRET CONFIG ---
 with st.sidebar:
-    st.header("🔑 Gemini & GitHub Settings")
-    env_gemini = get_secret_or_env("GEMINI_API_KEY", "")
-    api_key = st.text_input("Gemini API Key", value=env_gemini, type="password")
-    model_name = st.selectbox("Gemini Model", ["gemini-2.5-flash", "gemini-2.5-pro"], index=0)
+    st.title("🧭 Navigation")
+    nav_page = st.radio(
+        "Go to section:",
+        [
+            "📅 25-Day Daily Tracker",
+            "🤖 PYQ Paper & Gemini Solver",
+            "📐 Formula Vault & PDF",
+        ],
+        label_visibility="collapsed",
+    )
 
     st.divider()
-    env_gh_token, env_gh_repo, env_gh_branch = get_github_config()
-    gh_token = st.text_input("GitHub Personal Access Token", value=env_gh_token, type="password")
-    gh_repo = st.text_input("GitHub Repo (owner/repo)", value=env_gh_repo, placeholder="username/gate-sprint-data")
-    gh_branch = st.text_input("Branch", value=env_gh_branch or "main")
+    model_name = st.selectbox("Gemini Model", ["gemini-2.5-flash", "gemini-2.5-pro"], index=0)
 
-if not gh_token or not gh_repo:
-    st.title("🚀 25-Day GATE & Fitness Command Center")
-    st.warning(
-        "Enter your **GitHub Personal Access Token** and **GitHub Repo (`owner/repo`)** "
-        "in the left sidebar (or in `.streamlit/secrets.toml` / Streamlit Cloud Secrets) to load and save your data on GitHub."
+    # Show connection status only (never display secrets or repo details if unconfigured)
+    gemini_ready = bool(GEMINI_API_KEY)
+    github_ready = bool(GITHUB_TOKEN and GITHUB_REPO)
+    st.caption(f"Gemini Key: {'Configured' if gemini_ready else 'Missing in secrets'}")
+    st.caption(f"GitHub Storage: {'Configured' if github_ready else 'Missing in secrets'}")
+
+# --- HEADER ---
+st.title("🚀 25-Day GATE & Fitness Command Center")
+
+if not github_ready:
+    st.error(
+        "GitHub storage secrets are not configured. Add `GITHUB_TOKEN` and `GITHUB_REPO` "
+        "to `.streamlit/secrets.toml` (local) or Streamlit Cloud Secrets."
     )
     st.stop()
 
 # --- LOAD PERSISTENT STATE FROM GITHUB ---
 try:
     tracker_data, tracker_sha = load_gh_json(
-        gh_token, gh_repo, gh_branch, TRACKER_PATH, get_initial_tracker()
+        GITHUB_TOKEN, GITHUB_REPO, GITHUB_BRANCH, TRACKER_PATH, get_initial_tracker()
     )
     paper_state, paper_state_sha = load_gh_json(
-        gh_token,
-        gh_repo,
-        gh_branch,
+        GITHUB_TOKEN,
+        GITHUB_REPO,
+        GITHUB_BRANCH,
         PAPER_STATE_PATH,
         {"active_paper": None, "papers": {}},
     )
     pyq_logs, pyq_logs_sha = load_gh_json(
-        gh_token, gh_repo, gh_branch, PYQ_LOG_PATH, []
+        GITHUB_TOKEN, GITHUB_REPO, GITHUB_BRANCH, PYQ_LOG_PATH, []
     )
 except Exception as e:
-    st.error(f"Failed to connect to GitHub repo '{gh_repo}': {e}")
+    st.error(f"Unable to load data from GitHub storage: {e}")
     st.stop()
 
-# --- HEADER & OVERALL PROGRESS ---
-st.title("🚀 25-Day GATE & Fitness Command Center")
-
+# --- OVERALL PROGRESS ---
 total_tasks = 25 * 4
 completed_tasks = sum(
     sum([v["gate_pyq"], v["gate_revision"], v["workout"], v["steps_diet"]])
@@ -266,20 +273,13 @@ completed_tasks = sum(
 )
 st.progress(completed_tasks / total_tasks)
 st.caption(
-    f"**Overall 25-Day Completion:** {completed_tasks} / {total_tasks} tasks ({completed_tasks / total_tasks * 100:.1f}%) · "
-    f"☁️ Synced with `{gh_repo}` (`{gh_branch}`)"
+    f"**Overall 25-Day Completion:** {completed_tasks} / {total_tasks} tasks ({completed_tasks / total_tasks * 100:.1f}%)"
 )
 
-tab1, tab2, tab3 = st.tabs([
-    "📅 25-Day Daily Tracker",
-    "🤖 PYQ Paper Reader & Gemini Solver (Auto-Resume)",
-    "📐 Daily Formula Vault & Consolidated PDF",
-])
-
 # ==========================================
-# TAB 1: 25-DAY TRACKER
+# SECTION 1: 25-DAY TRACKER
 # ==========================================
-with tab1:
+if nav_page == "📅 25-Day Daily Tracker":
     st.subheader("Daily Checklist (GATE + Fitness)")
     selected_day = st.selectbox("Select Day:", list(tracker_data.keys()))
     day_info = tracker_data[selected_day]
@@ -309,7 +309,7 @@ with tab1:
 
     daily_note = st.text_area("Daily Reflection / Weak Concepts:", value=day_info.get("notes", ""))
 
-    if st.button("💾 Save Day Progress to GitHub", type="primary"):
+    if st.button("💾 Save Day Progress", type="primary"):
         tracker_data[selected_day] = {
             "date": str(log_date),
             "gate_pyq": q_done,
@@ -320,15 +320,15 @@ with tab1:
             "notes": daily_note,
         }
         save_gh_json(
-            gh_token,
-            gh_repo,
-            gh_branch,
+            GITHUB_TOKEN,
+            GITHUB_REPO,
+            GITHUB_BRANCH,
             TRACKER_PATH,
             tracker_data,
             tracker_sha,
             f"Update tracker for {selected_day}",
         )
-        st.success(f"{selected_day} ({log_date}) saved to GitHub!")
+        st.success(f"{selected_day} ({log_date}) saved!")
         st.rerun()
 
     st.divider()
@@ -348,13 +348,13 @@ with tab1:
     st.dataframe(overview_rows, use_container_width=True, hide_index=True)
 
 # ==========================================
-# TAB 2: GITHUB QUESTION PAPER + GEMINI SOLVER
+# SECTION 2: QUESTION PAPER + GEMINI SOLVER
 # ==========================================
-with tab2:
-    st.subheader("🤖 Upload Question Paper Once & Resume Exactly Where You Left Off")
+elif nav_page == "🤖 PYQ Paper & Gemini Solver":
+    st.subheader("Upload Question Paper Once & Resume Where You Left Off")
 
     with st.expander(
-        "➕ Upload a New GATE Question Paper PDF to GitHub (One-Time Setup)",
+        "➕ Upload a New GATE Question Paper PDF (One-Time Setup)",
         expanded=(paper_state["active_paper"] is None),
     ):
         new_pdf = st.file_uploader("Upload GATE PYQ PDF", type=["pdf"], key="upload_gh_pdf")
@@ -363,11 +363,11 @@ with tab2:
             gh_pdf_path = f"{REPO_PREFIX}/saved_papers/{safe_name}"
             pdf_bytes = new_pdf.getvalue()
 
-            _, existing_pdf_sha = gh_get_file(gh_token, gh_repo, gh_branch, gh_pdf_path)
+            _, existing_pdf_sha = gh_get_file(GITHUB_TOKEN, GITHUB_REPO, GITHUB_BRANCH, gh_pdf_path)
             gh_put_file(
-                gh_token,
-                gh_repo,
-                gh_branch,
+                GITHUB_TOKEN,
+                GITHUB_REPO,
+                GITHUB_BRANCH,
                 gh_pdf_path,
                 pdf_bytes,
                 f"Upload question paper {safe_name}",
@@ -384,20 +384,20 @@ with tab2:
                 }
             paper_state["active_paper"] = safe_name
             save_gh_json(
-                gh_token,
-                gh_repo,
-                gh_branch,
+                GITHUB_TOKEN,
+                GITHUB_REPO,
+                GITHUB_BRANCH,
                 PAPER_STATE_PATH,
                 paper_state,
                 paper_state_sha,
                 f"Set active paper to {safe_name}",
             )
-            st.success(f"Uploaded '{safe_name}' ({len(doc)} pages) to GitHub!")
+            st.success(f"Uploaded '{safe_name}' ({len(doc)} pages).")
             st.rerun()
 
     saved_papers = list(paper_state["papers"].keys())
     if not saved_papers:
-        st.info("Upload your GATE PYQ PDF above once. It will be stored in GitHub and auto-resume from your exact bookmark.")
+        st.info("Upload your GATE PYQ PDF above once. It will auto-resume from your exact bookmark.")
     else:
         top_c1, top_c2, top_c3 = st.columns([2, 1, 1])
         with top_c1:
@@ -410,9 +410,9 @@ with tab2:
             if chosen_paper != paper_state["active_paper"]:
                 paper_state["active_paper"] = chosen_paper
                 paper_state_sha = save_gh_json(
-                    gh_token,
-                    gh_repo,
-                    gh_branch,
+                    GITHUB_TOKEN,
+                    GITHUB_REPO,
+                    GITHUB_BRANCH,
                     PAPER_STATE_PATH,
                     paper_state,
                     paper_state_sha,
@@ -436,21 +436,20 @@ with tab2:
             f"**{solver_day} Solved:** {today_solved} / {target_qs}"
         )
 
-        # Cache PDF bytes in session_state so page navigation is fast without re-downloading every click
         cache_key = f"pdf_bytes_{chosen_paper}"
         if cache_key not in st.session_state:
-            pdf_bytes, _ = gh_get_file(gh_token, gh_repo, gh_branch, gh_pdf_path)
+            pdf_bytes, _ = gh_get_file(GITHUB_TOKEN, GITHUB_REPO, GITHUB_BRANCH, gh_pdf_path)
             st.session_state[cache_key] = pdf_bytes
 
         pdf_bytes = st.session_state.get(cache_key)
         if not pdf_bytes:
-            st.error("Could not load saved PDF from GitHub.")
+            st.error("Could not load saved PDF.")
             st.stop()
 
         left_col, right_col = st.columns([1.15, 1])
 
         with left_col:
-            st.markdown("#### 📄 Question Paper (Bookmarked on GitHub)")
+            st.markdown("#### 📄 Question Paper (Bookmarked)")
             nav1, nav2, nav3, nav4 = st.columns([1, 1.4, 1.4, 1])
             bookmark_changed = False
 
@@ -485,9 +484,9 @@ with tab2:
 
             if bookmark_changed:
                 paper_state_sha = save_gh_json(
-                    gh_token,
-                    gh_repo,
-                    gh_branch,
+                    GITHUB_TOKEN,
+                    GITHUB_REPO,
+                    GITHUB_BRANCH,
                     PAPER_STATE_PATH,
                     paper_state,
                     paper_state_sha,
@@ -514,8 +513,8 @@ with tab2:
             )
 
             if st.button("🚀 Get Logic, Formula & Answer (and Advance Q#)", type="primary"):
-                if not api_key:
-                    st.error("Enter your Gemini API Key in the left sidebar first.")
+                if not GEMINI_API_KEY:
+                    st.error("GEMINI_API_KEY is missing in secrets.")
                 elif not send_entire_page and not q_text_input.strip():
                     st.warning("Check 'Send Page image' or paste question text first.")
                 else:
@@ -537,7 +536,7 @@ with tab2:
 
                     try:
                         with st.spinner(f"Gemini is solving Q{q_num_now}..."):
-                            client = genai.Client(api_key=api_key)
+                            client = genai.Client(api_key=GEMINI_API_KEY)
                             resp = client.models.generate_content(
                                 model=model_name,
                                 contents=contents,
@@ -549,9 +548,9 @@ with tab2:
 
                         p_meta["last_q_num"] = q_num_now + 1
                         save_gh_json(
-                            gh_token,
-                            gh_repo,
-                            gh_branch,
+                            GITHUB_TOKEN,
+                            GITHUB_REPO,
+                            GITHUB_BRANCH,
                             PAPER_STATE_PATH,
                             paper_state,
                             paper_state_sha,
@@ -562,9 +561,9 @@ with tab2:
                         if tracker_data[solver_day]["pyq_solved_count"] >= target_qs:
                             tracker_data[solver_day]["gate_pyq"] = True
                         save_gh_json(
-                            gh_token,
-                            gh_repo,
-                            gh_branch,
+                            GITHUB_TOKEN,
+                            GITHUB_REPO,
+                            GITHUB_BRANCH,
                             TRACKER_PATH,
                             tracker_data,
                             tracker_sha,
@@ -584,9 +583,9 @@ with tab2:
                             },
                         )
                         save_gh_json(
-                            gh_token,
-                            gh_repo,
-                            gh_branch,
+                            GITHUB_TOKEN,
+                            GITHUB_REPO,
+                            GITHUB_BRANCH,
                             PYQ_LOG_PATH,
                             pyq_logs,
                             pyq_logs_sha,
@@ -597,31 +596,31 @@ with tab2:
                         st.error(f"Error: {e}")
 
             st.divider()
-            st.markdown("#### 🧾 Recent Solved Questions (Stored on GitHub)")
+            st.markdown("#### 🧾 Recent Solved Questions")
             for idx, item in enumerate(pyq_logs[:10]):
                 with st.expander(
                     f"{item['day']} · Q{item['q_num']} (Page {item['page']}) — {item['paper']}",
                     expanded=(idx == 0),
                 ):
                     st.markdown(item["solution"])
-                    if st.button("📌 Copy Formula to Vault on GitHub", key=f"copy_f_{idx}"):
+                    if st.button("📌 Copy Formula to Vault", key=f"copy_f_{idx}"):
                         day_digits = int(item["day"].split()[-1])
                         save_formula_entry_gh(
-                            gh_token,
-                            gh_repo,
-                            gh_branch,
+                            GITHUB_TOKEN,
+                            GITHUB_REPO,
+                            GITHUB_BRANCH,
                             day_num=day_digits,
                             entry_date=date.today(),
                             subject=f"PYQ Q{item['q_num']} ({item['paper']})",
                             text=item["solution"],
                         )
-                        st.success("Saved to Formula Vault on GitHub!")
+                        st.success("Saved to Formula Vault!")
 
 # ==========================================
-# TAB 3: DAILY FORMULA VAULT & CONSOLIDATED PDF
+# SECTION 3: FORMULA VAULT & CONSOLIDATED PDF
 # ==========================================
-with tab3:
-    st.subheader("📐 End-of-Day Formula Sheet Uploader & Multi-Day Consolidated PDF")
+elif nav_page == "📐 Formula Vault & PDF":
+    st.subheader("End-of-Day Formula Sheet Uploader & Multi-Day Consolidated PDF")
 
     left_f, right_f = st.columns([1, 1.2])
 
@@ -645,16 +644,16 @@ with tab3:
             key="end_of_day_formulas",
         )
 
-        if st.button("💾 Save End-of-Day Formula Sheet to GitHub", type="primary"):
+        if st.button("💾 Save End-of-Day Formula Sheet", type="primary"):
             if not f_notes.strip() and not f_files:
                 st.warning("Upload at least one image/PDF or type some notes before saving.")
             else:
                 try:
-                    with st.spinner("Uploading formula sheet to GitHub..."):
+                    with st.spinner("Saving formula sheet..."):
                         save_formula_entry_gh(
-                            gh_token,
-                            gh_repo,
-                            gh_branch,
+                            GITHUB_TOKEN,
+                            GITHUB_REPO,
+                            GITHUB_BRANCH,
                             day_num=f_day_num,
                             entry_date=f_date,
                             subject=f_subject,
@@ -665,18 +664,18 @@ with tab3:
                         if day_key in tracker_data:
                             tracker_data[day_key]["gate_revision"] = True
                             save_gh_json(
-                                gh_token,
-                                gh_repo,
-                                gh_branch,
+                                GITHUB_TOKEN,
+                                GITHUB_REPO,
+                                GITHUB_BRANCH,
                                 TRACKER_PATH,
                                 tracker_data,
                                 tracker_sha,
                                 f"Mark formula sheet done for {day_key}",
                             )
-                    st.success(f"Saved Formula Sheet for Day {f_day_num} ({f_date}) to GitHub!")
+                    st.success(f"Saved Formula Sheet for Day {f_day_num} ({f_date})!")
                     st.rerun()
                 except Exception as e:
-                    st.error(f"GitHub upload error: {e}")
+                    st.error(f"Upload error: {e}")
 
     with right_f:
         st.markdown("### 2️⃣ View & Download Consolidated Notes (Day X to Day Y)")
@@ -691,7 +690,7 @@ with tab3:
         else:
             try:
                 pdf_bytes, matched_entries = build_consolidated_pdf_gh(
-                    gh_token, gh_repo, gh_branch, start_day, end_day
+                    GITHUB_TOKEN, GITHUB_REPO, GITHUB_BRANCH, start_day, end_day
                 )
                 if pdf_bytes:
                     st.success(
@@ -714,4 +713,4 @@ with tab3:
                 else:
                     st.info(f"No formula sheets saved between Day {start_day} and Day {end_day} yet.")
             except Exception as e:
-                st.error(f"Error building consolidated PDF from GitHub: {e}")
+                st.error(f"Error building consolidated PDF: {e}")
