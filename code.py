@@ -47,7 +47,6 @@ def gh_headers(token):
 
 
 def gh_get_file(token, repo, branch, path):
-    """Returns (bytes_content, sha) or (None, None) if file does not exist."""
     url = f"https://api.github.com/repos/{repo}/contents/{path}"
     resp = requests.get(url, headers=gh_headers(token), params={"ref": branch}, timeout=25)
     if resp.status_code == 404:
@@ -59,7 +58,6 @@ def gh_get_file(token, repo, branch, path):
 
 
 def gh_put_file(token, repo, branch, path, content_bytes, message, sha=None):
-    """Creates or updates a file in GitHub and returns the new sha."""
     url = f"https://api.github.com/repos/{repo}/contents/{path}"
     payload = {
         "message": message,
@@ -74,7 +72,6 @@ def gh_put_file(token, repo, branch, path, content_bytes, message, sha=None):
 
 
 def gh_list_dir(token, repo, branch, folder_path):
-    """Lists items inside a GitHub folder; returns [] if folder does not exist."""
     url = f"https://api.github.com/repos/{repo}/contents/{folder_path}"
     resp = requests.get(url, headers=gh_headers(token), params={"ref": branch}, timeout=25)
     if resp.status_code == 404:
@@ -214,7 +211,7 @@ def build_consolidated_pdf_gh(token, repo, branch, start_day, end_day):
     return bytes(pdf.output()), [e[1] for e in entries]
 
 
-# --- LEFT SIDEBAR: NAVIGATION & NON-SECRET CONFIG ---
+# --- LEFT SIDEBAR: NAVIGATION & MODEL CONFIG ---
 with st.sidebar:
     st.title("🧭 Navigation")
     nav_page = st.radio(
@@ -223,6 +220,7 @@ with st.sidebar:
             "📅 25-Day Daily Tracker",
             "🤖 PYQ Paper & Gemini Solver",
             "📐 Formula Vault & PDF",
+            "🍳 Weight-Loss Cooking Studio",
         ],
         label_visibility="collapsed",
     )
@@ -230,7 +228,6 @@ with st.sidebar:
     st.divider()
     model_name = st.selectbox("Gemini Model", ["gemini-2.5-flash", "gemini-2.5-pro"], index=0)
 
-    # Show connection status only (never display secrets or repo details if unconfigured)
     gemini_ready = bool(GEMINI_API_KEY)
     github_ready = bool(GITHUB_TOKEN and GITHUB_REPO)
     st.caption(f"Gemini Key: {'Configured' if gemini_ready else 'Missing in secrets'}")
@@ -714,3 +711,128 @@ elif nav_page == "📐 Formula Vault & PDF":
                     st.info(f"No formula sheets saved between Day {start_day} and Day {end_day} yet.")
             except Exception as e:
                 st.error(f"Error building consolidated PDF: {e}")
+
+# ==========================================
+# SECTION 4: WEIGHT-LOSS COOKING STUDIO
+# ==========================================
+elif nav_page == "🍳 Weight-Loss Cooking Studio":
+    st.subheader("🍳 Weight-Loss High-Protein Meal Generator (Scaled to Your Grams)")
+
+    if "cook_dishes" not in st.session_state:
+        st.session_state.cook_dishes = []
+    if "cook_ingredient" not in st.session_state:
+        st.session_state.cook_ingredient = ""
+    if "cook_grams" not in st.session_state:
+        st.session_state.cook_grams = 250
+    if "cook_recipe_md" not in st.session_state:
+        st.session_state.cook_recipe_md = ""
+    if "selected_dish_name" not in st.session_state:
+        st.session_state.selected_dish_name = ""
+
+    with st.container(border=True):
+        c1, c2, c3 = st.columns([2, 1, 2])
+        with c1:
+            raw_source = st.text_input(
+                "Raw Protein / Food Source:",
+                placeholder="e.g., Chicken breast, Prawns, Eggs, Paneer, Soya chunks",
+            )
+        with c2:
+            raw_grams = st.number_input(
+                "Quantity You Have (grams):",
+                min_value=20,
+                max_value=5000,
+                value=250,
+                step=10,
+            )
+        with c3:
+            style_pref = st.text_input(
+                "Flavor / Appliance Preference (Optional):",
+                placeholder="e.g., South Indian pepper roast, Pan-seared, Air fryer, Soup",
+            )
+
+        if st.button("🥗 Generate Weight-Loss Dish Options", type="primary"):
+            if not GEMINI_API_KEY:
+                st.error("GEMINI_API_KEY is missing in secrets.")
+            elif not raw_source.strip():
+                st.warning("Enter a protein or raw food source first (e.g., Chicken).")
+            else:
+                dish_prompt = (
+                    f"Suggest 6 distinct, high-protein, low-calorie weight-loss dishes using {raw_grams}g of {raw_source.strip()}. "
+                    f"{f'Cooking preference: {style_pref.strip()}. ' if style_pref.strip() else ''}"
+                    "Offer variety across cooking styles (e.g., dry spice roast, stir-fry, soup/broth, grilled/pan-seared, salad bowl, curry with minimal oil). "
+                    "Return ONLY a valid JSON array of objects, where each object has exact keys: "
+                    '"name" (short dish title), "style" (cooking method/flavor profile), '
+                    '"calories" (estimated total kcal for this batch), "protein" (estimated total protein in grams), '
+                    'and "summary" (1-sentence description).'
+                )
+                try:
+                    with st.spinner(f"Finding weight-loss dishes for {raw_grams}g {raw_source.strip()}..."):
+                        client = genai.Client(api_key=GEMINI_API_KEY)
+                        resp = client.models.generate_content(
+                            model=model_name,
+                            contents=dish_prompt,
+                            config=types.GenerateContentConfig(
+                                response_mime_type="application/json"
+                            ),
+                        )
+                        dishes_list = json.loads(resp.text)
+                        st.session_state.cook_dishes = dishes_list
+                        st.session_state.cook_ingredient = raw_source.strip()
+                        st.session_state.cook_grams = int(raw_grams)
+                        st.session_state.cook_recipe_md = ""
+                except Exception as e:
+                    st.error(f"Could not generate dish options: {e}")
+
+    # Step 2: Display dish cards & let user pick one for exact quantities + step-by-step recipe
+    if st.session_state.cook_dishes:
+        st.markdown(
+            f"### 🍽️ Weight-Loss Varieties for **{st.session_state.cook_grams}g {st.session_state.cook_ingredient}**"
+        )
+
+        cols = st.columns(2)
+        for idx, dish in enumerate(st.session_state.cook_dishes):
+            with cols[idx % 2]:
+                with st.container(border=True):
+                    st.markdown(f"**{idx + 1}. {dish.get('name', 'Dish')}**")
+                    st.caption(
+                        f"Style: {dish.get('style', '-')} · 🔥 {dish.get('calories', '-')} · 💪 {dish.get('protein', '-')}"
+                    )
+                    st.write(dish.get("summary", ""))
+
+        st.divider()
+        dish_names = [d.get("name", f"Dish {i+1}") for i, d in enumerate(st.session_state.cook_dishes)]
+        chosen_dish = st.selectbox("Choose the Dish You Want to Cook:", dish_names)
+
+        if st.button("👨‍🍳 Show Exact Ingredients & Step-by-Step Procedure", type="primary"):
+            if not GEMINI_API_KEY:
+                st.error("GEMINI_API_KEY is missing in secrets.")
+            else:
+                recipe_prompt = (
+                    f"Give a complete, practical weight-loss recipe for '{chosen_dish}' scaled specifically to "
+                    f"**{st.session_state.cook_grams}g of {st.session_state.cook_ingredient}**.\n\n"
+                    "Structure your response into these exact sections:\n"
+                    "### 1. Exact Ingredients & Quantities\n"
+                    f"- Start with **{st.session_state.cook_grams}g {st.session_state.cook_ingredient}** and list every spice, aromatic, vegetable, and oil/liquid with exact gram, teaspoon, tablespoon, or ml measurements scaled for {st.session_state.cook_grams}g (keep oil minimal for fat loss).\n"
+                    "### 2. Step-by-Step Cooking Procedure\n"
+                    "- Clear numbered steps from prep/marination to exact pan heat levels, cooking times, and doneness cues.\n"
+                    "### 3. Macro & Calorie Breakdown\n"
+                    "- Total calories, protein, carbs, and fats for the entire batch, plus portioning tip."
+                )
+                try:
+                    with st.spinner(f"Scaling recipe for {st.session_state.cook_grams}g {st.session_state.cook_ingredient}..."):
+                        client = genai.Client(api_key=GEMINI_API_KEY)
+                        resp = client.models.generate_content(
+                            model=model_name,
+                            contents=recipe_prompt,
+                        )
+                        st.session_state.selected_dish_name = chosen_dish
+                        st.session_state.cook_recipe_md = resp.text or "No recipe generated."
+                except Exception as e:
+                    st.error(f"Error generating recipe: {e}")
+
+    if st.session_state.cook_recipe_md:
+        with st.container(border=True):
+            st.markdown(
+                f"## 📖 {st.session_state.selected_dish_name} ({st.session_state.cook_grams}g {st.session_state.cook_ingredient})"
+            )
+            st.markdown(st.session_state.cook_recipe_md)
