@@ -1,0 +1,717 @@
+import streamlit as st
+import json
+import os
+import re
+import base64
+from datetime import datetime, date
+from fpdf import FPDF
+from PIL import Image
+import fitz  # PyMuPDF
+import requests
+from google import genai
+from google.genai import types
+
+# --- PAGE CONFIG ---
+st.set_page_config(page_title="25-Day GATE & Fitness Sprint", layout="wide")
+
+# --- GITHUB STORAGE CONFIG ---
+REPO_PREFIX = "gate_app_storage"
+TRACKER_PATH = f"{REPO_PREFIX}/tracker_data.json"
+PAPER_STATE_PATH = f"{REPO_PREFIX}/pyq_paper_state.json"
+PYQ_LOG_PATH = f"{REPO_PREFIX}/pyq_solutions_log.json"
+
+
+def get_secret_or_env(key, default=""):
+    try:
+        if key in st.secrets:
+            return str(st.secrets[key])
+    except Exception:
+        pass
+    return os.getenv(key, default)
+
+
+def get_github_config():
+    token = get_secret_or_env("GITHUB_TOKEN", "")
+    repo = get_secret_or_env("GITHUB_REPO", "")
+    branch = get_secret_or_env("GITHUB_BRANCH", "main")
+    return token.strip(), repo.strip(), branch.strip()
+
+
+def gh_headers(token):
+    return {
+        "Authorization": f"Bearer {token}",
+        "Accept": "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+
+
+def gh_get_file(token, repo, branch, path):
+    """Returns (bytes_content, sha) or (None, None) if file does not exist."""
+    url = f"https://api.github.com/repos/{repo}/contents/{path}"
+    resp = requests.get(url, headers=gh_headers(token), params={"ref": branch}, timeout=25)
+    if resp.status_code == 404:
+        return None, None
+    resp.raise_for_status()
+    data = resp.json()
+    content_bytes = base64.b64decode(data["content"])
+    return content_bytes, data["sha"]
+
+
+def gh_put_file(token, repo, branch, path, content_bytes, message, sha=None):
+    """Creates or updates a file in GitHub and returns the new sha."""
+    url = f"https://api.github.com/repos/{repo}/contents/{path}"
+    payload = {
+        "message": message,
+        "content": base64.b64encode(content_bytes).decode("ascii"),
+        "branch": branch,
+    }
+    if sha:
+        payload["sha"] = sha
+    resp = requests.put(url, headers=gh_headers(token), json=payload, timeout=30)
+    resp.raise_for_status()
+    return resp.json()["content"]["sha"]
+
+
+def gh_list_dir(token, repo, branch, folder_path):
+    """Lists items inside a GitHub folder; returns [] if folder does not exist."""
+    url = f"https://api.github.com/repos/{repo}/contents/{folder_path}"
+    resp = requests.get(url, headers=gh_headers(token), params={"ref": branch}, timeout=25)
+    if resp.status_code == 404:
+        return []
+    resp.raise_for_status()
+    items = resp.json()
+    return items if isinstance(items, list) else []
+
+
+def load_gh_json(token, repo, branch, path, default):
+    raw, sha = gh_get_file(token, repo, branch, path)
+    if raw is None:
+        return default, None
+    return json.loads(raw.decode("utf-8")), sha
+
+
+def save_gh_json(token, repo, branch, path, payload, sha, commit_msg):
+    raw = json.dumps(payload, indent=4, ensure_ascii=False).encode("utf-8")
+    return gh_put_file(token, repo, branch, path, raw, commit_msg, sha=sha)
+
+
+def get_initial_tracker():
+    return {
+        f"Day {i}": {
+            "date": "",
+            "gate_pyq": False,
+            "gate_revision": False,
+            "workout": False,
+            "steps_diet": False,
+            "pyq_solved_count": 0,
+            "notes": "",
+        }
+        for i in range(1, 26)
+    }
+
+
+def save_formula_entry_gh(token, repo, branch, day_num, entry_date, subject, text, uploaded_files=None):
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+    formula_folder = f"{REPO_PREFIX}/daily_formulas"
+    image_paths = []
+
+    if uploaded_files:
+        img_counter = 0
+        for file in uploaded_files:
+            ext = os.path.splitext(file.name)[1].lower()
+            if ext == ".pdf":
+                pdf_doc = fitz.open(stream=file.read(), filetype="pdf")
+                for page in pdf_doc:
+                    pix = page.get_pixmap(dpi=160)
+                    img_bytes = pix.tobytes("png")
+                    gh_img_path = f"{formula_folder}/day{day_num:02d}_{timestamp}_{img_counter}.png"
+                    gh_put_file(
+                        token,
+                        repo,
+                        branch,
+                        gh_img_path,
+                        img_bytes,
+                        f"Add formula image for Day {day_num}",
+                    )
+                    image_paths.append(gh_img_path)
+                    img_counter += 1
+            else:
+                img = Image.open(file).convert("RGB")
+                buf = fitz.BytesIO() if hasattr(fitz, "BytesIO") else None
+                import io
+                img_buf = io.BytesIO()
+                img.save(img_buf, format="PNG")
+                gh_img_path = f"{formula_folder}/day{day_num:02d}_{timestamp}_{img_counter}.png"
+                gh_put_file(
+                    token,
+                    repo,
+                    branch,
+                    gh_img_path,
+                    img_buf.getvalue(),
+                    f"Add formula image for Day {day_num}",
+                )
+                image_paths.append(gh_img_path)
+                img_counter += 1
+
+    entry_meta = {
+        "day_num": int(day_num),
+        "day_label": f"Day {day_num}",
+        "date": str(entry_date),
+        "subject": subject.strip() or "General Formula Sheet",
+        "text": text.strip(),
+        "images": image_paths,
+    }
+    meta_path = f"{formula_folder}/day{day_num:02d}_{timestamp}.json"
+    save_gh_json(
+        token,
+        repo,
+        branch,
+        meta_path,
+        entry_meta,
+        sha=None,
+        commit_msg=f"Save formula entry for Day {day_num}",
+    )
+
+
+def build_consolidated_pdf_gh(token, repo, branch, start_day, end_day):
+    formula_folder = f"{REPO_PREFIX}/daily_formulas"
+    items = gh_list_dir(token, repo, branch, formula_folder)
+    meta_items = [it["path"] for it in items if it.get("name", "").endswith(".json")]
+
+    entries = []
+    for m_path in meta_items:
+        entry, _ = load_gh_json(token, repo, branch, m_path, None)
+        if entry and start_day <= entry.get("day_num", 1) <= end_day:
+            entries.append((m_path, entry))
+
+    if not entries:
+        return None, []
+
+    entries.sort(key=lambda item: (item[1].get("day_num", 1), item[0]))
+
+    pdf = FPDF()
+    pdf.set_auto_page_break(auto=True, margin=15)
+
+    for _, entry in entries:
+        pdf.add_page()
+        pdf.set_font("Helvetica", "B", 15)
+        title_line = f"{entry['day_label']} ({entry.get('date', '')}) - {entry['subject']}"
+        clean_title = title_line.encode("latin-1", "replace").decode("latin-1")
+        pdf.cell(0, 10, clean_title, ln=True)
+        pdf.ln(3)
+
+        if entry.get("text"):
+            pdf.set_font("Helvetica", "", 11)
+            clean_text = entry["text"].encode("latin-1", "replace").decode("latin-1")
+            pdf.multi_cell(0, 7, clean_text)
+            pdf.ln(4)
+
+        for gh_img_path in entry.get("images", []):
+            img_bytes, _ = gh_get_file(token, repo, branch, gh_img_path)
+            if img_bytes:
+                import io
+                pdf.image(io.BytesIO(img_bytes), w=175)
+                pdf.ln(4)
+
+    return bytes(pdf.output()), [e[1] for e in entries]
+
+
+# --- SIDEBAR: GEMINI & GITHUB SETTINGS ---
+with st.sidebar:
+    st.header("🔑 Gemini & GitHub Settings")
+    env_gemini = get_secret_or_env("GEMINI_API_KEY", "")
+    api_key = st.text_input("Gemini API Key", value=env_gemini, type="password")
+    model_name = st.selectbox("Gemini Model", ["gemini-2.5-flash", "gemini-2.5-pro"], index=0)
+
+    st.divider()
+    env_gh_token, env_gh_repo, env_gh_branch = get_github_config()
+    gh_token = st.text_input("GitHub Personal Access Token", value=env_gh_token, type="password")
+    gh_repo = st.text_input("GitHub Repo (owner/repo)", value=env_gh_repo, placeholder="username/gate-sprint-data")
+    gh_branch = st.text_input("Branch", value=env_gh_branch or "main")
+
+if not gh_token or not gh_repo:
+    st.title("🚀 25-Day GATE & Fitness Command Center")
+    st.warning(
+        "Enter your **GitHub Personal Access Token** and **GitHub Repo (`owner/repo`)** "
+        "in the left sidebar (or in `.streamlit/secrets.toml` / Streamlit Cloud Secrets) to load and save your data on GitHub."
+    )
+    st.stop()
+
+# --- LOAD PERSISTENT STATE FROM GITHUB ---
+try:
+    tracker_data, tracker_sha = load_gh_json(
+        gh_token, gh_repo, gh_branch, TRACKER_PATH, get_initial_tracker()
+    )
+    paper_state, paper_state_sha = load_gh_json(
+        gh_token,
+        gh_repo,
+        gh_branch,
+        PAPER_STATE_PATH,
+        {"active_paper": None, "papers": {}},
+    )
+    pyq_logs, pyq_logs_sha = load_gh_json(
+        gh_token, gh_repo, gh_branch, PYQ_LOG_PATH, []
+    )
+except Exception as e:
+    st.error(f"Failed to connect to GitHub repo '{gh_repo}': {e}")
+    st.stop()
+
+# --- HEADER & OVERALL PROGRESS ---
+st.title("🚀 25-Day GATE & Fitness Command Center")
+
+total_tasks = 25 * 4
+completed_tasks = sum(
+    sum([v["gate_pyq"], v["gate_revision"], v["workout"], v["steps_diet"]])
+    for v in tracker_data.values()
+)
+st.progress(completed_tasks / total_tasks)
+st.caption(
+    f"**Overall 25-Day Completion:** {completed_tasks} / {total_tasks} tasks ({completed_tasks / total_tasks * 100:.1f}%) · "
+    f"☁️ Synced with `{gh_repo}` (`{gh_branch}`)"
+)
+
+tab1, tab2, tab3 = st.tabs([
+    "📅 25-Day Daily Tracker",
+    "🤖 PYQ Paper Reader & Gemini Solver (Auto-Resume)",
+    "📐 Daily Formula Vault & Consolidated PDF",
+])
+
+# ==========================================
+# TAB 1: 25-DAY TRACKER
+# ==========================================
+with tab1:
+    st.subheader("Daily Checklist (GATE + Fitness)")
+    selected_day = st.selectbox("Select Day:", list(tracker_data.keys()))
+    day_info = tracker_data[selected_day]
+
+    default_dt = (
+        datetime.strptime(day_info["date"], "%Y-%m-%d").date()
+        if day_info.get("date")
+        else date.today()
+    )
+    log_date = st.date_input("Date for this Day:", value=default_dt)
+
+    col1, col2 = st.columns(2)
+    with col1:
+        st.markdown("### 📚 GATE Prep")
+        q_done = st.checkbox("Practiced 20–30 PYQs with Gemini", value=day_info["gate_pyq"])
+        rev_done = st.checkbox("Uploaded End-of-Day Formula Sheet", value=day_info["gate_revision"])
+        pyq_count = st.number_input(
+            "PYQs Completed Today (Target: 20–30)",
+            min_value=0,
+            max_value=200,
+            value=int(day_info.get("pyq_solved_count", 0)),
+        )
+    with col2:
+        st.markdown("### 💪 Fitness")
+        w_done = st.checkbox("Workout / Walk Completed", value=day_info["workout"])
+        d_done = st.checkbox("Hit Step & Nutrition Target", value=day_info["steps_diet"])
+
+    daily_note = st.text_area("Daily Reflection / Weak Concepts:", value=day_info.get("notes", ""))
+
+    if st.button("💾 Save Day Progress to GitHub", type="primary"):
+        tracker_data[selected_day] = {
+            "date": str(log_date),
+            "gate_pyq": q_done,
+            "gate_revision": rev_done,
+            "workout": w_done,
+            "steps_diet": d_done,
+            "pyq_solved_count": pyq_count,
+            "notes": daily_note,
+        }
+        save_gh_json(
+            gh_token,
+            gh_repo,
+            gh_branch,
+            TRACKER_PATH,
+            tracker_data,
+            tracker_sha,
+            f"Update tracker for {selected_day}",
+        )
+        st.success(f"{selected_day} ({log_date}) saved to GitHub!")
+        st.rerun()
+
+    st.divider()
+    st.markdown("### 📊 25-Day Progress Table")
+    overview_rows = [
+        {
+            "Day": day,
+            "Date": status.get("date", "-"),
+            "PYQs": f"{'✅' if status['gate_pyq'] else '⬜'} ({status.get('pyq_solved_count', 0)} Qs)",
+            "Formula Sheet": "✅" if status["gate_revision"] else "⬜",
+            "Workout": "✅" if status["workout"] else "⬜",
+            "Diet/Steps": "✅" if status["steps_diet"] else "⬜",
+            "Notes": status.get("notes", ""),
+        }
+        for day, status in tracker_data.items()
+    ]
+    st.dataframe(overview_rows, use_container_width=True, hide_index=True)
+
+# ==========================================
+# TAB 2: GITHUB QUESTION PAPER + GEMINI SOLVER
+# ==========================================
+with tab2:
+    st.subheader("🤖 Upload Question Paper Once & Resume Exactly Where You Left Off")
+
+    with st.expander(
+        "➕ Upload a New GATE Question Paper PDF to GitHub (One-Time Setup)",
+        expanded=(paper_state["active_paper"] is None),
+    ):
+        new_pdf = st.file_uploader("Upload GATE PYQ PDF", type=["pdf"], key="upload_gh_pdf")
+        if new_pdf is not None:
+            safe_name = re.sub(r"[^a-zA-Z0-9._-]", "_", new_pdf.name)
+            gh_pdf_path = f"{REPO_PREFIX}/saved_papers/{safe_name}"
+            pdf_bytes = new_pdf.getvalue()
+
+            _, existing_pdf_sha = gh_get_file(gh_token, gh_repo, gh_branch, gh_pdf_path)
+            gh_put_file(
+                gh_token,
+                gh_repo,
+                gh_branch,
+                gh_pdf_path,
+                pdf_bytes,
+                f"Upload question paper {safe_name}",
+                sha=existing_pdf_sha,
+            )
+
+            doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+            if safe_name not in paper_state["papers"]:
+                paper_state["papers"][safe_name] = {
+                    "gh_path": gh_pdf_path,
+                    "current_page": 1,
+                    "last_q_num": 1,
+                    "total_pages": len(doc),
+                }
+            paper_state["active_paper"] = safe_name
+            save_gh_json(
+                gh_token,
+                gh_repo,
+                gh_branch,
+                PAPER_STATE_PATH,
+                paper_state,
+                paper_state_sha,
+                f"Set active paper to {safe_name}",
+            )
+            st.success(f"Uploaded '{safe_name}' ({len(doc)} pages) to GitHub!")
+            st.rerun()
+
+    saved_papers = list(paper_state["papers"].keys())
+    if not saved_papers:
+        st.info("Upload your GATE PYQ PDF above once. It will be stored in GitHub and auto-resume from your exact bookmark.")
+    else:
+        top_c1, top_c2, top_c3 = st.columns([2, 1, 1])
+        with top_c1:
+            default_idx = (
+                saved_papers.index(paper_state["active_paper"])
+                if paper_state["active_paper"] in saved_papers
+                else 0
+            )
+            chosen_paper = st.selectbox("Saved Question Paper:", saved_papers, index=default_idx)
+            if chosen_paper != paper_state["active_paper"]:
+                paper_state["active_paper"] = chosen_paper
+                paper_state_sha = save_gh_json(
+                    gh_token,
+                    gh_repo,
+                    gh_branch,
+                    PAPER_STATE_PATH,
+                    paper_state,
+                    paper_state_sha,
+                    f"Switch active paper to {chosen_paper}",
+                )
+                st.rerun()
+
+        p_meta = paper_state["papers"][chosen_paper]
+        gh_pdf_path = p_meta.get("gh_path", f"{REPO_PREFIX}/saved_papers/{chosen_paper}")
+
+        with top_c2:
+            solver_day = st.selectbox("Today's Day:", list(tracker_data.keys()), key="solver_day")
+        with top_c3:
+            target_qs = st.number_input("Daily Target Qs:", min_value=1, max_value=100, value=25)
+
+        today_solved = int(tracker_data[solver_day].get("pyq_solved_count", 0))
+        st.progress(min(today_solved / target_qs, 1.0))
+        st.caption(
+            f"**Resumed Position:** Page **{p_meta['current_page']}** of {p_meta['total_pages']} · "
+            f"Next Question: **Q{p_meta['last_q_num']}** · "
+            f"**{solver_day} Solved:** {today_solved} / {target_qs}"
+        )
+
+        # Cache PDF bytes in session_state so page navigation is fast without re-downloading every click
+        cache_key = f"pdf_bytes_{chosen_paper}"
+        if cache_key not in st.session_state:
+            pdf_bytes, _ = gh_get_file(gh_token, gh_repo, gh_branch, gh_pdf_path)
+            st.session_state[cache_key] = pdf_bytes
+
+        pdf_bytes = st.session_state.get(cache_key)
+        if not pdf_bytes:
+            st.error("Could not load saved PDF from GitHub.")
+            st.stop()
+
+        left_col, right_col = st.columns([1.15, 1])
+
+        with left_col:
+            st.markdown("#### 📄 Question Paper (Bookmarked on GitHub)")
+            nav1, nav2, nav3, nav4 = st.columns([1, 1.4, 1.4, 1])
+            bookmark_changed = False
+
+            with nav1:
+                if st.button("⬅️ Prev Page") and p_meta["current_page"] > 1:
+                    p_meta["current_page"] -= 1
+                    bookmark_changed = True
+            with nav2:
+                new_page = st.number_input(
+                    "Page #",
+                    min_value=1,
+                    max_value=p_meta["total_pages"],
+                    value=int(p_meta["current_page"]),
+                    label_visibility="collapsed",
+                )
+            with nav3:
+                new_q_num = st.number_input(
+                    "Current Q #",
+                    min_value=1,
+                    max_value=200,
+                    value=int(p_meta["last_q_num"]),
+                )
+            with nav4:
+                if st.button("Next Page ➡️") and p_meta["current_page"] < p_meta["total_pages"]:
+                    p_meta["current_page"] += 1
+                    bookmark_changed = True
+
+            if int(new_page) != p_meta["current_page"] or int(new_q_num) != p_meta["last_q_num"]:
+                p_meta["current_page"] = int(new_page)
+                p_meta["last_q_num"] = int(new_q_num)
+                bookmark_changed = True
+
+            if bookmark_changed:
+                paper_state_sha = save_gh_json(
+                    gh_token,
+                    gh_repo,
+                    gh_branch,
+                    PAPER_STATE_PATH,
+                    paper_state,
+                    paper_state_sha,
+                    f"Bookmark {chosen_paper} at Page {p_meta['current_page']}, Q{p_meta['last_q_num']}",
+                )
+                st.rerun()
+
+            doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+            page_obj = doc[p_meta["current_page"] - 1]
+            pix = page_obj.get_pixmap(dpi=160)
+            page_img = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
+            st.image(page_img, caption=f"{chosen_paper} — Page {p_meta['current_page']}", use_container_width=True)
+
+        with right_col:
+            st.markdown("#### ⚡ Ask Gemini (Logic + Formula + Answer)")
+            send_entire_page = st.checkbox(
+                f"Send Page {p_meta['current_page']} image to Gemini (focus on Q{p_meta['last_q_num']})",
+                value=True,
+            )
+            q_text_input = st.text_area(
+                "Or paste specific question text / follow-up prompt:",
+                height=110,
+                placeholder=f"Leave blank to solve Q{p_meta['last_q_num']} from the current page image, or paste the exact question text here...",
+            )
+
+            if st.button("🚀 Get Logic, Formula & Answer (and Advance Q#)", type="primary"):
+                if not api_key:
+                    st.error("Enter your Gemini API Key in the left sidebar first.")
+                elif not send_entire_page and not q_text_input.strip():
+                    st.warning("Check 'Send Page image' or paste question text first.")
+                else:
+                    q_num_now = p_meta["last_q_num"]
+                    system_instruction = (
+                        "You are an expert GATE exam tutor. Give a clear, accurate breakdown with three exact sections:\n"
+                        "### 1. Logic\nStep-by-step physical/conceptual reasoning and given values.\n"
+                        "### 2. Formula\nExact equations needed with variable definitions and units.\n"
+                        "### 3. Answer\nFinal option letter or exact numerical answer with units."
+                    )
+                    prompt_text = (
+                        q_text_input.strip()
+                        if q_text_input.strip()
+                        else f"Solve Question {q_num_now} shown on this question paper page. Provide Logic, Formula, and Answer."
+                    )
+                    contents = [prompt_text]
+                    if send_entire_page:
+                        contents.append(page_img)
+
+                    try:
+                        with st.spinner(f"Gemini is solving Q{q_num_now}..."):
+                            client = genai.Client(api_key=api_key)
+                            resp = client.models.generate_content(
+                                model=model_name,
+                                contents=contents,
+                                config=types.GenerateContentConfig(
+                                    system_instruction=system_instruction
+                                ),
+                            )
+                            answer_md = resp.text or "No response returned."
+
+                        p_meta["last_q_num"] = q_num_now + 1
+                        save_gh_json(
+                            gh_token,
+                            gh_repo,
+                            gh_branch,
+                            PAPER_STATE_PATH,
+                            paper_state,
+                            paper_state_sha,
+                            f"Advance {chosen_paper} to Q{p_meta['last_q_num']}",
+                        )
+
+                        tracker_data[solver_day]["pyq_solved_count"] = today_solved + 1
+                        if tracker_data[solver_day]["pyq_solved_count"] >= target_qs:
+                            tracker_data[solver_day]["gate_pyq"] = True
+                        save_gh_json(
+                            gh_token,
+                            gh_repo,
+                            gh_branch,
+                            TRACKER_PATH,
+                            tracker_data,
+                            tracker_sha,
+                            f"Increment PYQ count for {solver_day}",
+                        )
+
+                        pyq_logs.insert(
+                            0,
+                            {
+                                "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M"),
+                                "day": solver_day,
+                                "paper": chosen_paper,
+                                "page": p_meta["current_page"],
+                                "q_num": q_num_now,
+                                "prompt": prompt_text,
+                                "solution": answer_md,
+                            },
+                        )
+                        save_gh_json(
+                            gh_token,
+                            gh_repo,
+                            gh_branch,
+                            PYQ_LOG_PATH,
+                            pyq_logs,
+                            pyq_logs_sha,
+                            f"Log {solver_day} Q{q_num_now} solution",
+                        )
+                        st.rerun()
+                    except Exception as e:
+                        st.error(f"Error: {e}")
+
+            st.divider()
+            st.markdown("#### 🧾 Recent Solved Questions (Stored on GitHub)")
+            for idx, item in enumerate(pyq_logs[:10]):
+                with st.expander(
+                    f"{item['day']} · Q{item['q_num']} (Page {item['page']}) — {item['paper']}",
+                    expanded=(idx == 0),
+                ):
+                    st.markdown(item["solution"])
+                    if st.button("📌 Copy Formula to Vault on GitHub", key=f"copy_f_{idx}"):
+                        day_digits = int(item["day"].split()[-1])
+                        save_formula_entry_gh(
+                            gh_token,
+                            gh_repo,
+                            gh_branch,
+                            day_num=day_digits,
+                            entry_date=date.today(),
+                            subject=f"PYQ Q{item['q_num']} ({item['paper']})",
+                            text=item["solution"],
+                        )
+                        st.success("Saved to Formula Vault on GitHub!")
+
+# ==========================================
+# TAB 3: DAILY FORMULA VAULT & CONSOLIDATED PDF
+# ==========================================
+with tab3:
+    st.subheader("📐 End-of-Day Formula Sheet Uploader & Multi-Day Consolidated PDF")
+
+    left_f, right_f = st.columns([1, 1.2])
+
+    with left_f:
+        st.markdown("### 1️⃣ Upload End-of-Day Formula Sheet")
+        f_day_num = st.number_input("Day Number (1 to 25):", min_value=1, max_value=25, value=1)
+        f_date = st.date_input("Date:", value=date.today(), key="formula_date_input")
+        f_subject = st.text_input(
+            "Topic / Subject Covered Today:",
+            placeholder="e.g., Mass Transfer & Bioreactor Design Formulas",
+        )
+        f_notes = st.text_area(
+            "Typed Key Formulas / Takeaways (Optional):",
+            height=110,
+            placeholder="Write any extra formulas or rules you learned today...",
+        )
+        f_files = st.file_uploader(
+            "Upload Formula Sheet Photos or PDF (PNG, JPG, PDF):",
+            type=["png", "jpg", "jpeg", "pdf"],
+            accept_multiple_files=True,
+            key="end_of_day_formulas",
+        )
+
+        if st.button("💾 Save End-of-Day Formula Sheet to GitHub", type="primary"):
+            if not f_notes.strip() and not f_files:
+                st.warning("Upload at least one image/PDF or type some notes before saving.")
+            else:
+                try:
+                    with st.spinner("Uploading formula sheet to GitHub..."):
+                        save_formula_entry_gh(
+                            gh_token,
+                            gh_repo,
+                            gh_branch,
+                            day_num=f_day_num,
+                            entry_date=f_date,
+                            subject=f_subject,
+                            text=f_notes,
+                            uploaded_files=f_files,
+                        )
+                        day_key = f"Day {f_day_num}"
+                        if day_key in tracker_data:
+                            tracker_data[day_key]["gate_revision"] = True
+                            save_gh_json(
+                                gh_token,
+                                gh_repo,
+                                gh_branch,
+                                TRACKER_PATH,
+                                tracker_data,
+                                tracker_sha,
+                                f"Mark formula sheet done for {day_key}",
+                            )
+                    st.success(f"Saved Formula Sheet for Day {f_day_num} ({f_date}) to GitHub!")
+                    st.rerun()
+                except Exception as e:
+                    st.error(f"GitHub upload error: {e}")
+
+    with right_f:
+        st.markdown("### 2️⃣ View & Download Consolidated Notes (Day X to Day Y)")
+        r1, r2 = st.columns(2)
+        with r1:
+            start_day = st.number_input("From Day:", min_value=1, max_value=25, value=1)
+        with r2:
+            end_day = st.number_input("To Day:", min_value=1, max_value=25, value=25)
+
+        if start_day > end_day:
+            st.error("'From Day' cannot be greater than 'To Day'.")
+        else:
+            try:
+                pdf_bytes, matched_entries = build_consolidated_pdf_gh(
+                    gh_token, gh_repo, gh_branch, start_day, end_day
+                )
+                if pdf_bytes:
+                    st.success(
+                        f"Found **{len(matched_entries)}** saved formula sheet(s) from **Day {start_day}** to **Day {end_day}**."
+                    )
+                    st.download_button(
+                        label=f"⬇️ Download Consolidated PDF (Day {start_day}–Day {end_day})",
+                        data=pdf_bytes,
+                        file_name=f"GATE_Formulas_Day{start_day}_to_Day{end_day}.pdf",
+                        mime="application/pdf",
+                        type="primary",
+                    )
+
+                    st.markdown("#### 📖 Consolidated Notes Preview:")
+                    preview_doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+                    for p_idx, page in enumerate(preview_doc):
+                        pix = page.get_pixmap(dpi=140)
+                        img = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
+                        st.image(img, caption=f"Page {p_idx + 1} of {len(preview_doc)}", use_container_width=True)
+                else:
+                    st.info(f"No formula sheets saved between Day {start_day} and Day {end_day} yet.")
+            except Exception as e:
+                st.error(f"Error building consolidated PDF from GitHub: {e}")
