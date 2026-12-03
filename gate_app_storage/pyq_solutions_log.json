@@ -1,5 +1,15 @@
 [
     {
+        "timestamp": "2026-12-03 10:23",
+        "day": "Day 1",
+        "paper": "BT.pdf",
+        "page": 20,
+        "q_num": 30,
+        "official_key": "A (MSQ, BT, 1M)",
+        "prompt": "Solve ONLY Question 30 from Page 20 concisely.",
+        "solution": "### 1. Logic\n- BLASTP compares a protein query against a protein database.\n- TBLASTN compares a protein query against a translated nucleotide sequence database (where nucleotide databases are translated in all 6 reading frames).\n\n### 2. Formula\n- Conceptual identification of BLAST sequence alignment algorithms (specifically TBLASTN).\n\n### 3. Answer\n- (A)\n\n### 4. Key Check\n- Official key: A (MSQ, BT, 1M) -> MATCH."
+    },
+    {
         "timestamp": "2026-12-03 10:21",
         "day": "Day 1",
         "paper": "BT.pdf",
