@@ -1,5 +1,15 @@
 [
     {
+        "timestamp": "2026-12-03 10:19",
+        "day": "Day 1",
+        "paper": "BT.pdf",
+        "page": 19,
+        "q_num": 27,
+        "official_key": "B;C (MSQ, BT, 1M)",
+        "prompt": "Solve ONLY Question 27 from Page 19 concisely.",
+        "solution": "### 1. Logic\n- Substitute $y = e^{Ax}$ and its second derivative into the differential equation $\\frac{d^2y}{dx^2} - y = 0$.\n- Solve the resulting characteristic equation for $A$.\n\n### 2. Formula\n- $\\frac{d^2}{dx^2}(e^{Ax}) = A^2 e^{Ax}$\n- Characteristic equation: $A^2 - 1 = 0 \\implies A = \\pm 1$\n\n### 3. Answer\n- (B) $1$\n- (C) $-1$\n\n### 4. Key Check\n- MATCH"
+    },
+    {
         "timestamp": "2026-12-03 10:18",
         "day": "Day 1",
         "paper": "BT.pdf",
