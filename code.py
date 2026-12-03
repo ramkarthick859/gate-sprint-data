@@ -10,7 +10,7 @@ from fpdf import FPDF
 import fitz  # PyMuPDF
 from google import genai
 from google.genai import types
-from PIL import Image
+from PIL import Image, ImageDraw
 import requests
 import streamlit as st
 
@@ -310,28 +310,19 @@ def format_formulas_readable(raw_text: str) -> str:
         return ""
     s = raw_text.replace("\r\n", "\n")
 
-    # Strip $$ and $ math wrappers
     s = re.sub(r"\$\$(.+?)\$\$", r"\1", s, flags=re.DOTALL)
     s = re.sub(r"(?<!\$)\$([^$\n]+?)\$(?!\$)", r"\1", s)
 
-    # Convert \text{...}, \mathrm{...}, \mathbf{...}
     for macro in ("text", "mathrm", "mathbf", "operatorname"):
         s = _replace_braced_group(s, macro, lambda inner: inner)
 
-    # Convert \sqrt{...}
     s = _replace_braced_group(s, "sqrt", lambda inner: f"√({inner})")
-
-    # Convert \frac{a}{b}
     s = _replace_frac(s)
-
-    # Remove sizing commands like \left, \right, \big, \Big
     s = re.sub(r"\\(?:left|right|big|Big|bigg|Bigg)\s*", "", s)
 
-    # Replace LaTeX symbols with readable math/unit symbols
     for tex_cmd, sym in sorted(LATEX_SYMBOL_MAP.items(), key=lambda x: -len(x[0])):
         s = s.replace(tex_cmd, sym)
 
-    # Convert superscripts ^{...} or ^x
     def _sup_repl(m):
         grp = (m.group(1) or m.group(2) or "").strip()
         if all(ch in SUPERSCRIPT_MAP for ch in grp):
@@ -340,7 +331,6 @@ def format_formulas_readable(raw_text: str) -> str:
 
     s = re.sub(r"\^\s*(?:\{([^{}]+)\}|([A-Za-z0-9+\-]))", _sup_repl, s)
 
-    # Convert subscripts _{...} or _x
     def _sub_repl(m):
         grp = (m.group(1) or m.group(2) or "").strip()
         if all(ch in SUBSCRIPT_MAP for ch in grp):
@@ -349,7 +339,6 @@ def format_formulas_readable(raw_text: str) -> str:
 
     s = re.sub(r"_\s*(?:\{([^{}]+)\}|([A-Za-z0-9+\-]))", _sub_repl, s)
 
-    # Clean stray backslashes before punctuation or spacing
     s = re.sub(r"\\([,;:!])", r"\1", s)
     s = re.sub(r"\\[a-zA-Z]+", "", s)
     s = s.replace("{", "").replace("}", "")
@@ -394,8 +383,6 @@ def render_formula_card_image(title: str, formula_text: str) -> bytes:
     height = max(140, pad * 2 + 44 + len(lines) * line_h)
 
     img = Image.new("RGB", (width, height), color=(248, 250, 252))
-    from PIL import ImageDraw
-
     draw = ImageDraw.Draw(img)
     draw.rectangle([8, 8, width - 8, height - 8], outline=(203, 213, 225), width=2)
     draw.text((pad, pad), to_pdf_safe_text(title)[:85], fill=(15, 23, 42))
@@ -729,25 +716,29 @@ def save_formula_entry_gh(
     text: str,
     uploaded_files=None,
     auto_render_formula_image: bool = False,
+    source_type: str = "scanned",
 ):
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
     formula_folder = f"{REPO_PREFIX}/daily_formulas"
     image_paths = []
     img_counter = 0
 
-    clean_subject = subject.strip() or "General Formula Sheet"
+    clean_source = "gemini" if source_type == "gemini" else "scanned"
+    clean_subject = subject.strip() or (
+        "Gemini Formula Sheet" if clean_source == "gemini" else "Scanned Formula Sheet"
+    )
     readable_text = format_formulas_readable(text.strip())
 
     if auto_render_formula_image and readable_text:
         card_bytes = render_formula_card_image(f"Day {day_num} - {clean_subject}", readable_text)
-        gh_card_path = f"{formula_folder}/day{day_num:02d}_{timestamp}_formula_{img_counter}.png"
+        gh_card_path = f"{formula_folder}/day{day_num:02d}_{timestamp}_{clean_source}_card_{img_counter}.png"
         gh_put_file(
             token,
             repo,
             branch,
             gh_card_path,
             card_bytes,
-            f"Add formula card image for Day {day_num}",
+            f"Add {clean_source} formula card image for Day {day_num}",
         )
         image_paths.append(gh_card_path)
         img_counter += 1
@@ -759,14 +750,14 @@ def save_formula_entry_gh(
                 pdf_doc = fitz.open(stream=file.read(), filetype="pdf")
                 for page in pdf_doc:
                     pix = page.get_pixmap(dpi=160)
-                    gh_img_path = f"{formula_folder}/day{day_num:02d}_{timestamp}_{img_counter}.png"
+                    gh_img_path = f"{formula_folder}/day{day_num:02d}_{timestamp}_{clean_source}_{img_counter}.png"
                     gh_put_file(
                         token,
                         repo,
                         branch,
                         gh_img_path,
                         pix.tobytes("png"),
-                        f"Add formula image for Day {day_num}",
+                        f"Add {clean_source} formula image for Day {day_num}",
                     )
                     image_paths.append(gh_img_path)
                     img_counter += 1
@@ -774,14 +765,14 @@ def save_formula_entry_gh(
                 img = Image.open(file).convert("RGB")
                 buf = io.BytesIO()
                 img.save(buf, format="PNG")
-                gh_img_path = f"{formula_folder}/day{day_num:02d}_{timestamp}_{img_counter}.png"
+                gh_img_path = f"{formula_folder}/day{day_num:02d}_{timestamp}_{clean_source}_{img_counter}.png"
                 gh_put_file(
                     token,
                     repo,
                     branch,
                     gh_img_path,
                     buf.getvalue(),
-                    f"Add formula image for Day {day_num}",
+                    f"Add {clean_source} formula image for Day {day_num}",
                 )
                 image_paths.append(gh_img_path)
                 img_counter += 1
@@ -791,10 +782,11 @@ def save_formula_entry_gh(
         "day_label": f"Day {day_num}",
         "date": str(entry_date),
         "subject": clean_subject,
+        "source_type": clean_source,
         "text": readable_text,
         "images": image_paths,
     }
-    meta_path = f"{formula_folder}/day{day_num:02d}_{timestamp}.json"
+    meta_path = f"{formula_folder}/day{day_num:02d}_{timestamp}_{clean_source}.json"
     save_gh_json(
         token,
         repo,
@@ -802,19 +794,32 @@ def save_formula_entry_gh(
         meta_path,
         entry_meta,
         sha=None,
-        commit_msg=f"Save formula entry for Day {day_num}",
+        commit_msg=f"Save {clean_source} formula entry for Day {day_num}",
     )
 
 
-def build_consolidated_pdf_gh(token: str, repo: str, branch: str, start_day: int, end_day: int):
+def build_consolidated_pdf_gh(
+    token: str,
+    repo: str,
+    branch: str,
+    start_day: int,
+    end_day: int,
+    source_type: str = "scanned",
+):
     formula_folder = f"{REPO_PREFIX}/daily_formulas"
     items = gh_list_dir(token, repo, branch, formula_folder)
     meta_items = [it["path"] for it in items if it.get("name", "").endswith(".json")]
 
+    target_source = "gemini" if source_type == "gemini" else "scanned"
     entries = []
     for m_path in meta_items:
         entry, _ = load_gh_json(token, repo, branch, m_path, None)
-        if entry and start_day <= entry.get("day_num", 1) <= end_day:
+        if not entry:
+            continue
+        entry_src = entry.get("source_type")
+        if not entry_src:
+            entry_src = "gemini" if m_path.endswith("_gemini.json") else "scanned"
+        if entry_src == target_source and start_day <= entry.get("day_num", 1) <= end_day:
             entries.append((m_path, entry))
 
     if not entries:
@@ -828,7 +833,8 @@ def build_consolidated_pdf_gh(token: str, repo: str, branch: str, start_day: int
     for _, entry in entries:
         pdf.add_page()
         pdf.set_font("Helvetica", "B", 15)
-        title_line = f"{entry['day_label']} ({entry.get('date', '')}) - {entry['subject']}"
+        src_label = "Gemini Formulas" if target_source == "gemini" else "Scanned Formulas"
+        title_line = f"[{src_label}] {entry['day_label']} ({entry.get('date', '')}) - {entry['subject']}"
         pdf.cell(0, 10, to_pdf_safe_text(title_line), ln=True)
         pdf.ln(3)
 
@@ -1594,19 +1600,20 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
                             subject=f"PYQ Q.{item['q_num']} ({item['paper']}) Formula",
                             text=only_formula,
                             auto_render_formula_image=True,
+                            source_type="gemini",
                         )
-                        st.success("Saved Formula section & formula card image to Formula Vault!")
+                        st.success("Saved Gemini Formula section & formula card image to Formula Vault!")
 
 # ==========================================
 # SECTION 3: FORMULA VAULT & CONSOLIDATED PDF
 # ==========================================
 elif nav_page == "📐 Formula Vault & PDF":
-    st.subheader("End-of-Day Formula Sheet Uploader & Multi-Day Consolidated PDF")
+    st.subheader("End-of-Day Formula Sheet Uploader & Two Consolidated PDFs")
 
-    left_f, right_f = st.columns([1, 1.2])
+    left_f, right_f = st.columns([1, 1.3])
 
     with left_f:
-        st.markdown("### 1️⃣ Upload End-of-Day Formula Sheet")
+        st.markdown("### 1️⃣ Upload Scanned / End-of-Day Formula Sheet")
         f_day_num = st.number_input("Day Number (1 to 25):", min_value=1, max_value=25, value=1, key="f_day_num")
         f_date = st.date_input("Date:", value=date.today(), key="formula_date_input")
         f_subject = st.text_input(
@@ -1626,18 +1633,18 @@ elif nav_page == "📐 Formula Vault & PDF":
             key="chk_formula_pic",
         )
         f_files = st.file_uploader(
-            "Upload Formula Sheet Photos or PDF (PNG, JPG, PDF):",
+            "Upload Scanned Formula Sheet Photos or PDF (PNG, JPG, PDF):",
             type=["png", "jpg", "jpeg", "pdf"],
             accept_multiple_files=True,
             key="end_of_day_formulas",
         )
 
-        if st.button("💾 Save End-of-Day Formula Sheet", type="primary", key="btn_save_formula"):
+        if st.button("💾 Save Scanned Formula Sheet", type="primary", key="btn_save_formula"):
             if not f_notes.strip() and not f_files:
                 st.warning("Upload at least one image/PDF or type some notes before saving.")
             else:
                 try:
-                    with st.spinner("Saving formula sheet..."):
+                    with st.spinner("Saving scanned formula sheet..."):
                         save_formula_entry_gh(
                             GITHUB_TOKEN,
                             GITHUB_REPO,
@@ -1648,6 +1655,7 @@ elif nav_page == "📐 Formula Vault & PDF":
                             text=f_notes,
                             uploaded_files=f_files,
                             auto_render_formula_image=bool(add_formula_pic and f_notes.strip()),
+                            source_type="scanned",
                         )
                         day_key = f"Day {f_day_num}"
                         if day_key in tracker_data:
@@ -1661,13 +1669,13 @@ elif nav_page == "📐 Formula Vault & PDF":
                                 tracker_sha,
                                 f"Mark formula sheet done for {day_key}",
                             )
-                    st.success(f"Saved Formula Sheet for Day {f_day_num} ({f_date})!")
+                    st.success(f"Saved Scanned Formula Sheet for Day {f_day_num} ({f_date})!")
                     st.rerun()
                 except Exception as e:
                     st.error(f"Upload error: {e}")
 
     with right_f:
-        st.markdown("### 2️⃣ View & Download Consolidated Notes (Day X to Day Y)")
+        st.markdown("### 2️⃣ Two Separate Consolidated PDFs (Day X to Day Y)")
         r1, r2 = st.columns(2)
         with r1:
             start_day = st.number_input("From Day:", min_value=1, max_value=25, value=1, key="start_day_num")
@@ -1678,31 +1686,73 @@ elif nav_page == "📐 Formula Vault & PDF":
             st.error("'From Day' cannot be greater than 'To Day'.")
         else:
             try:
-                pdf_bytes, matched_entries = build_consolidated_pdf_gh(
-                    GITHUB_TOKEN, GITHUB_REPO, GITHUB_BRANCH, start_day, end_day
+                gemini_pdf_bytes, gemini_entries = build_consolidated_pdf_gh(
+                    GITHUB_TOKEN, GITHUB_REPO, GITHUB_BRANCH, start_day, end_day, source_type="gemini"
                 )
-                if pdf_bytes:
-                    st.success(
-                        f"Found **{len(matched_entries)}** saved formula sheet(s) from **Day {start_day}** to **Day {end_day}**."
-                    )
-                    st.download_button(
-                        label=f"⬇️ Download Consolidated PDF (Day {start_day}–Day {end_day})",
-                        data=pdf_bytes,
-                        file_name=f"GATE_Formulas_Day{start_day}_to_Day{end_day}.pdf",
-                        mime="application/pdf",
-                        type="primary",
-                    )
+                scanned_pdf_bytes, scanned_entries = build_consolidated_pdf_gh(
+                    GITHUB_TOKEN, GITHUB_REPO, GITHUB_BRANCH, start_day, end_day, source_type="scanned"
+                )
 
-                    st.markdown("#### 📖 Consolidated Notes Preview:")
-                    preview_doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+                pdf_col1, pdf_col2 = st.columns(2)
+
+                with pdf_col1:
+                    with st.container(border=True):
+                        st.markdown("#### 🤖 Gemini Formulas PDF")
+                        if gemini_pdf_bytes:
+                            st.success(
+                                f"**{len(gemini_entries)}** Gemini formula sheet(s) (Day {start_day}–Day {end_day})."
+                            )
+                            st.download_button(
+                                label=f"⬇️ Download Gemini PDF (Day {start_day}–{end_day})",
+                                data=gemini_pdf_bytes,
+                                file_name=f"GATE_Gemini_Formulas_Day{start_day}_to_Day{end_day}.pdf",
+                                mime="application/pdf",
+                                type="primary",
+                                width="stretch",
+                                key="dl_gemini_formula_pdf",
+                            )
+                        else:
+                            st.info(f"No Gemini formulas saved for Day {start_day}–Day {end_day}.")
+
+                with pdf_col2:
+                    with st.container(border=True):
+                        st.markdown("#### 📷 Scanned Formulas PDF")
+                        if scanned_pdf_bytes:
+                            st.success(
+                                f"**{len(scanned_entries)}** scanned formula sheet(s) (Day {start_day}–Day {end_day})."
+                            )
+                            st.download_button(
+                                label=f"⬇️ Download Scanned PDF (Day {start_day}–{end_day})",
+                                data=scanned_pdf_bytes,
+                                file_name=f"GATE_Scanned_Formulas_Day{start_day}_to_Day{end_day}.pdf",
+                                mime="application/pdf",
+                                type="primary",
+                                width="stretch",
+                                key="dl_scanned_formula_pdf",
+                            )
+                        else:
+                            st.info(f"No scanned formulas saved for Day {start_day}–Day {end_day}.")
+
+                preview_choice = st.radio(
+                    "Preview Consolidated PDF:",
+                    ["Gemini Formulas PDF", "Scanned Formulas PDF"],
+                    horizontal=True,
+                    key="formula_pdf_preview_choice",
+                )
+                active_preview_pdf = (
+                    gemini_pdf_bytes if preview_choice == "Gemini Formulas PDF" else scanned_pdf_bytes
+                )
+
+                if active_preview_pdf:
+                    st.markdown(f"#### 📖 {preview_choice} Preview:")
+                    preview_doc = fitz.open(stream=active_preview_pdf, filetype="pdf")
                     for p_idx, page in enumerate(preview_doc):
                         pix = page.get_pixmap(dpi=140)
                         img = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
                         st.image(img, caption=f"Page {p_idx + 1} of {len(preview_doc)}", width="stretch")
-                else:
-                    st.info(f"No formula sheets saved between Day {start_day} and Day {end_day} yet.")
+
             except Exception as e:
-                st.error(f"Error building consolidated PDF: {e}")
+                st.error(f"Error building consolidated PDFs: {e}")
 
 # ==========================================
 # SECTION 4: WEIGHT-LOSS COOKING STUDIO
