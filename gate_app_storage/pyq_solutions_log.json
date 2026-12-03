@@ -1,5 +1,15 @@
 [
     {
+        "timestamp": "2026-12-03 09:50",
+        "day": "Day 1",
+        "paper": "BT.pdf",
+        "page": 13,
+        "q_num": 18,
+        "official_key": "B (MCQ, BT, 1M)",
+        "prompt": "Solve Question 18 shown on this question paper page. Provide Logic, Formula, Answer, and Answer Key Verification.",
+        "solution": "### 1. Logic\nIn the production of monoclonal antibodies via hybridoma technology, selection of fused hybrid cells is typically carried out using **HAT medium** (Hypoxanthine, Aminopterin, and Thymidine). \n- **Aminopterin** is a drug that blocks the *de novo* pathway of nucleotide (purine and pyrimidine) synthesis by inhibiting dihydrofolate reductase (DHFR).\n- Because the *de novo* pathway is blocked, cells must rely on the salvage pathway to survive.\n- **Hypoxanthine** is a purine precursor that allows cells with a functional **HGPRT** (Hypoxanthine-guanine phosphoribosyltransferase) enzyme to salvage purines and synthesize DNA. \n- Therefore, hypoxanthine provides the necessary precursor for purine synthesis in cells containing HGPRT (such as spleen cells and viable hybridomas), enabling them to survive in HAT medium.\n\n### 2. Formula\nNot applicable (Conceptual question from Biochemistry / Immunology).\n\n### 3. Answer\n**(B)** allows purine synthesis in cells containing HGPRT\n\n### 4. Answer Key Verification\nOfficial GATE Key for Q.18: `B (MCQ, BT, 1M)`\n\nThe derived answer matches the official key `B`."
+    },
+    {
         "timestamp": "2026-12-03 09:49",
         "day": "Day 1",
         "paper": "BT.pdf",
