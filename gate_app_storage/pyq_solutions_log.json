@@ -1,5 +1,15 @@
 [
     {
+        "timestamp": "2026-12-03 09:52",
+        "day": "Day 1",
+        "paper": "BT.pdf",
+        "page": 14,
+        "q_num": 19,
+        "official_key": "B (MCQ, BT, 1M)",
+        "prompt": "Solve Question 19 shown on this question paper page. Provide Logic, Formula, Answer, and Answer Key Verification.",
+        "solution": "Based on the question paper provided, here is the complete solution for **Question 19**:\n\n### 1. Logic\nIn **Gel Filtration Chromatography** (also known as size-exclusion chromatography), stationary phase porous beads separate molecules based on their size (molecular weight). \n* **Larger proteins** cannot enter the pores of the gel beads and thus travel through the column faster, eluting **first**.\n* **Smaller proteins** enter the pores and are delayed, eluting **later**.\n\nLet's list the given proteins and their molecular weights:\n1. Albumin: $66\\text{ kDa}$ (Largest) $\\rightarrow$ Elutes **1st**\n2. Thrombin: $37\\text{ kDa}$ $\\rightarrow$ Elutes **2nd**\n3. Myoglobin: $17\\text{ kDa}$ $\\rightarrow$ Elutes **3rd**\n4. Insulin: $6\\text{ kDa}$ (Smallest) $\\rightarrow$ Elutes **4th**\n\nArranging the proteins in order of elution from **first to last** (decreasing molecular weight):\n* **1st to elute:** Albumin ($66\\text{ kDa}$)\n* **2nd to elute:** Thrombin ($37\\text{ kDa}$)\n* **3rd to elute:** Myoglobin ($17\\text{ kDa}$)\n* **4th to elute:** Insulin ($6\\text{ kDa}$)\n\nTherefore, the protein that elutes third is Myoglobin ($17\\text{ kDa}$).\n\n---\n\n### 2. Formula\nNo complex mathematical formula is required, but the principle of elution volume ($V_e$) versus molecular weight ($MW$) in size-exclusion chromatography states:\n$$\\text{Elution Order} \\propto \\frac{1}{\\text{Molecular Weight }(MW)}$$\nLarger $MW$ $\\implies$ Smaller $V_e$ (Earlier elution).\n\n---\n\n### 3. Answer\n**(B) Myoglobin (17 kDa)**\n\n---\n\n### 4. Answer Key Verification\n* **Official GATE Key:** `B (MCQ, BT, 1M)`\n* **Status:** MATCHES"
+    },
+    {
         "timestamp": "2026-12-03 09:50",
         "day": "Day 1",
         "paper": "BT.pdf",
