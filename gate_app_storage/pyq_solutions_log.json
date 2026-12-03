@@ -1,5 +1,15 @@
 [
     {
+        "timestamp": "2026-12-03 10:08",
+        "day": "Day 1",
+        "paper": "BT.pdf",
+        "page": 15,
+        "q_num": 22,
+        "official_key": "B (MCQ, BT, 1M)",
+        "prompt": "Solve ONLY Question 22 from Page 15 concisely.",
+        "solution": "### 1. Logic\n- In bacterial DNA replication, RNA primers are removed by DNA Polymerase I, which utilizes its $5'\\to 3'$ exonuclease activity to degrade the RNA primer and simultaneously fill the gap with DNA nucleotides (nick translation).\n\n### 2. Formula\n- N/A (Factual/Recall question)\n\n### 3. Answer\n- (B) DNA Polymerase I\n\n### 4. Key Check\n- MATCH"
+    },
+    {
         "timestamp": "2026-12-03 10:07",
         "day": "Day 1",
         "paper": "BT.pdf",
