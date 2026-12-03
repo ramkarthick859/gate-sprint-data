@@ -1,5 +1,15 @@
 [
     {
+        "timestamp": "2026-12-03 10:20",
+        "day": "Day 1",
+        "paper": "BT.pdf",
+        "page": 19,
+        "q_num": 28,
+        "official_key": "B;D (MSQ, BT, 1M)",
+        "prompt": "Solve ONLY Question 28 from Page 19 concisely.",
+        "solution": "### 1. Logic\n* ATP-ADP translocase (adenine nucleotide translocase) located in the inner mitochondrial membrane is specifically inhibited by Atractyloside and Bongkrekic acid.\n* Oligomycin inhibits ATP synthase ($F_0$ component), and Amytal inhibits Complex I of the electron transport chain.\n\n### 2. Formula\n* Not applicable (factual biochemistry question).\n\n### 3. Answer\n* (B) Atractyloside, (D) Bongkrekic acid\n\n### 4. Key Check\n* Official key: `B;D` (MSQ) vs Derived: `B;D` -> **MATCH**"
+    },
+    {
         "timestamp": "2026-12-03 10:19",
         "day": "Day 1",
         "paper": "BT.pdf",
