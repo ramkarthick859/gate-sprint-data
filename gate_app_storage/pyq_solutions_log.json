@@ -1,5 +1,15 @@
 [
     {
+        "timestamp": "2026-12-03 10:16",
+        "day": "Day 1",
+        "paper": "BT.pdf",
+        "page": 17,
+        "q_num": 24,
+        "official_key": "A (MCQ, BT, 1M)",
+        "prompt": "Solve ONLY Question 24 from Page 17 concisely.",
+        "solution": "### 1. Logic\n- Anaerobic digestion of complex organic matter occurs in four sequential stages:\n  1. **Hydrolysis**: Breakdown of complex polymers (proteins, carbohydrates, lipids) into soluble monomers.\n  2. **Acidogenesis**: Conversion of monomers into volatile fatty acids, alcohols, and organic acids.\n  3. **Acetogenesis**: Conversion of acidogenesis products into acetate, hydrogen, and carbon dioxide.\n  4. **Methanogenesis**: Production of methane and carbon dioxide by methanogenic archaea.\n\n### 2. Formula\n- N/A (Recall-based biochemical engineering concept).\n\n### 3. Answer\n- (A) Hydrolysis $\\rightarrow$ Acidogenesis $\\rightarrow$ Acetogenesis $\\rightarrow$ Methanogenesis\n\n### 4. Key Check\n- MATCH"
+    },
+    {
         "timestamp": "2026-12-03 10:15",
         "day": "Day 1",
         "paper": "BT.pdf",
