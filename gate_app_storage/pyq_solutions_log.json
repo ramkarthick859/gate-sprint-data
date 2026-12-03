@@ -1,5 +1,15 @@
 [
     {
+        "timestamp": "2026-12-03 09:45",
+        "day": "Day 1",
+        "paper": "BT.pdf",
+        "page": 11,
+        "q_num": 14,
+        "official_key": "B (MCQ, BT, 1M)",
+        "prompt": "Solve Question 14 shown on this question paper page. Provide Logic, Formula, Answer, and Answer Key Verification.",
+        "solution": "Based on the image provided for Question 14, here is the complete step-by-step breakdown:\n\n### 1. Logic\n- **Objective:** Determine intra-tumoral heterogeneity of TP53 protein expression in a given tumor sample at the single-cell level *without* cell separation.\n- **Option (A) Immunoblotting (Western Blot):** Measures protein levels in a bulk cell lysate. It provides an average measurement for the entire cell population and cannot evaluate single-cell heterogeneity.\n- **Option (B) Flow cytometry:** Analyzes physical and chemical characteristics (such as intracellular protein expression like TP53 using fluorescently labeled antibodies) of thousands of individual cells in suspension per second. It allows direct measurement of protein expression heterogeneity across individual cells within a heterogeneous tumor sample without prior cell separation.\n- **Option (C) ELISA:** Measures soluble proteins in bulk fluid or cell lysates (batch/average analysis) and cannot assess single-cell heterogeneity within a mixed population.\n- **Option (D) Quantitative RT-PCR:** Measures mRNA levels (gene expression) rather than protein (TP53) levels, typically from bulk RNA extracts unless coupled with single-cell platforms.\n\n### 2. Formula\nNo mathematical formula is required for this conceptual biology question. The principle relies on **single-cell protein analysis via flow cytometry**.\n\n### 3. Answer\n**(B) Flow cytometry**\n\n### 4. Answer Key Verification\n- **Official GATE Key for Q.14:** `B (MCQ, BT, 1M)`\n- **Verification:** Our derived answer is **(B)**, which **MATCHES** the official key."
+    },
+    {
         "timestamp": "2026-12-03 09:42",
         "day": "Day 1",
         "paper": "BT.pdf",
