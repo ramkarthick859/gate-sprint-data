@@ -17,6 +17,7 @@ import streamlit as st
 st.set_page_config(page_title="25-Day GATE & Fitness Sprint", layout="wide")
 
 REPO_PREFIX = "gate_app_storage"
+SAVED_PAPERS_DIR = f"{REPO_PREFIX}/saved_papers"
 TRACKER_PATH = f"{REPO_PREFIX}/tracker_data.json"
 PAPER_STATE_PATH = f"{REPO_PREFIX}/pyq_paper_state.json"
 PYQ_LOG_PATH = f"{REPO_PREFIX}/pyq_solutions_log.json"
@@ -132,6 +133,41 @@ def load_gh_json(token: str, repo: str, branch: str, path: str, default):
 def save_gh_json(token: str, repo: str, branch: str, path: str, payload, sha, commit_msg: str):
     raw = json.dumps(payload, indent=4, ensure_ascii=False).encode("utf-8")
     return gh_put_file(token, repo, branch, path, raw, commit_msg, sha=sha)
+
+
+def sync_saved_papers_from_gh(token: str, repo: str, branch: str, paper_state: dict, paper_state_sha):
+    papers_dict = paper_state.setdefault("papers", {})
+    gh_files = gh_list_dir(token, repo, branch, SAVED_PAPERS_DIR)
+    changed = False
+
+    for item in gh_files:
+        name = item.get("name", "")
+        path = item.get("path", "")
+        if name.lower().endswith(".pdf") and name not in papers_dict:
+            papers_dict[name] = {
+                "gh_path": path,
+                "current_page": 1,
+                "last_q_num": 1,
+                "total_pages": 1,
+                "answer_key_raw": "",
+            }
+            changed = True
+
+    if not paper_state.get("active_paper") and papers_dict:
+        paper_state["active_paper"] = next(iter(papers_dict.keys()))
+        changed = True
+
+    if changed:
+        paper_state_sha = save_gh_json(
+            token,
+            repo,
+            branch,
+            PAPER_STATE_PATH,
+            paper_state,
+            paper_state_sha,
+            "Sync saved question papers from GitHub",
+        )
+    return paper_state, paper_state_sha
 
 
 def generate_with_fallback(
@@ -489,6 +525,9 @@ try:
         PAPER_STATE_PATH,
         {"active_paper": None, "papers": {}},
     )
+    paper_state, paper_state_sha = sync_saved_papers_from_gh(
+        GITHUB_TOKEN, GITHUB_REPO, GITHUB_BRANCH, paper_state, paper_state_sha
+    )
     pyq_logs, pyq_logs_sha = load_gh_json(
         GITHUB_TOKEN, GITHUB_REPO, GITHUB_BRANCH, PYQ_LOG_PATH, []
     )
@@ -609,7 +648,7 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
                 if upload_token != st.session_state.last_uploaded_pdf_key:
                     try:
                         safe_name = re.sub(r"[^a-zA-Z0-9._-]", "_", new_pdf.name)
-                        gh_pdf_path = f"{REPO_PREFIX}/saved_papers/{safe_name}"
+                        gh_pdf_path = f"{SAVED_PAPERS_DIR}/{safe_name}"
                         pdf_bytes = new_pdf.getvalue()
 
                         _, existing_pdf_sha = gh_get_file(GITHUB_TOKEN, GITHUB_REPO, GITHUB_BRANCH, gh_pdf_path)
@@ -632,6 +671,10 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
                                 "total_pages": len(doc),
                                 "answer_key_raw": "",
                             }
+                        else:
+                            paper_state["papers"][safe_name]["gh_path"] = gh_pdf_path
+                            paper_state["papers"][safe_name]["total_pages"] = len(doc)
+
                         paper_state["active_paper"] = safe_name
                         paper_state_sha = save_gh_json(
                             GITHUB_TOKEN,
@@ -744,7 +787,7 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
 
         p_meta = paper_state["papers"][chosen_paper]
         p_meta.setdefault("answer_key_raw", "")
-        gh_pdf_path = p_meta.get("gh_path", f"{REPO_PREFIX}/saved_papers/{chosen_paper}")
+        gh_pdf_path = p_meta.get("gh_path", f"{SAVED_PAPERS_DIR}/{chosen_paper}")
         parsed_key_map = parse_answer_key(p_meta.get("answer_key_raw", ""))
 
         with top_c2:
@@ -768,9 +811,23 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
             st.error("Could not load saved PDF from GitHub.")
             st.stop()
 
+        doc_tmp = fitz.open(stream=pdf_bytes, filetype="pdf")
+        if int(p_meta.get("total_pages", 1)) <= 1 and len(doc_tmp) > 1:
+            p_meta["total_pages"] = len(doc_tmp)
+            paper_state_sha = save_gh_json(
+                GITHUB_TOKEN,
+                GITHUB_REPO,
+                GITHUB_BRANCH,
+                PAPER_STATE_PATH,
+                paper_state,
+                paper_state_sha,
+                f"Record page count for {chosen_paper}",
+            )
+
         q_num_now = int(p_meta.get("last_q_num", 1))
         curr_page_now = int(p_meta.get("current_page", 1))
-        total_pages_now = int(p_meta.get("total_pages", 1))
+        total_pages_now = max(1, int(p_meta.get("total_pages", len(doc_tmp) or 1)))
+        curr_page_now = max(1, min(curr_page_now, total_pages_now))
 
         # Direct jump bar so you can skip Aptitude and start right in your Subject Section
         with st.container(border=True):
@@ -820,7 +877,7 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
                     st.rerun()
 
         q_num_now = int(p_meta.get("last_q_num", 1))
-        curr_page_now = int(p_meta.get("current_page", 1))
+        curr_page_now = max(1, min(int(p_meta.get("current_page", 1)), total_pages_now))
 
         today_solved = int(tracker_data[solver_day].get("pyq_solved_count", 0))
         st.progress(min(today_solved / target_qs, 1.0))
@@ -877,7 +934,7 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
             st.rerun()
 
         q_num_now = int(p_meta.get("last_q_num", 1))
-        curr_page_now = int(p_meta.get("current_page", 1))
+        curr_page_now = max(1, min(int(p_meta.get("current_page", 1)), total_pages_now))
 
         match_state = st.session_state.q_text_match_status.get(f"{chosen_paper}_{q_num_now}")
         if match_state is False:
