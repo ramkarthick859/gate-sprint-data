@@ -1,5 +1,15 @@
 [
     {
+        "timestamp": "2026-12-03 09:47",
+        "day": "Day 1",
+        "paper": "BT.pdf",
+        "page": 12,
+        "q_num": 15,
+        "official_key": "C (MCQ, BT, 1M)",
+        "prompt": "Solve Question 15 shown on this question paper page. Provide Logic, Formula, Answer, and Answer Key Verification.",
+        "solution": "### 1. Logic\nIn a standard feedback control loop, a Proportional-Integral (PI) controller takes the error signal ($e(s)$) as its input, which is defined as the difference between the set point ($SP$) and the measured process variable ($PV$). \n\nThe transfer function of the PI controller is given by:\n$$G_c(s) = K_c \\left(1 + \\frac{1}{\\tau_I s}\\right)$$\n\nWhen this controller acts on the error signal, the integral component multiplies the integral of the error over time:\n$$\\text{Integral term output} \\propto \\int (SP - PV) \\, dt$$\n\nTherefore, the role of the integral component of the controller is to integrate the difference between the set point and the measured variable (the error).\n\n---\n\n### 2. Formula\n- Controller Transfer Function: \n  $$G_c(s) = \\frac{U(s)}{E(s)} = K_c \\left(1 + \\frac{1}{\\tau_I s}\\right)$$\n  where:\n  - $K_c$ = Controller gain (dimensionless or appropriate process units)\n  - $\\tau_I$ = Integral time constant (time units, e.g., seconds or minutes)\n  - $s$ = Laplace variable\n  - $E(s) = SP(s) - PV(s)$ = Error signal (difference between set point and measured variable)\n\n---\n\n### 3. Answer\n**(C) integrate the difference between the set point and the measured variable**\n\n---\n\n### 4. Answer Key Verification\nOfficial GATE Key for Q.15: `C (MCQ, BT, 1M)`\n\nOur derived answer matches option **(C)**. \n- **MATCHES**"
+    },
+    {
         "timestamp": "2026-12-03 09:45",
         "day": "Day 1",
         "paper": "BT.pdf",
