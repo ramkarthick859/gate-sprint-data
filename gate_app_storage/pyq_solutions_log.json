@@ -1,5 +1,15 @@
 [
     {
+        "timestamp": "2026-12-03 10:07",
+        "day": "Day 1",
+        "paper": "BT.pdf",
+        "page": 15,
+        "q_num": 21,
+        "official_key": "C (MCQ, BT, 1M)",
+        "prompt": "Solve ONLY Question 21 from Page 15 concisely.",
+        "solution": "### 1. Logic\n- Catalytic efficiency (specificity constant) for an enzyme following Michaelis-Menten kinetics measures how efficiently an enzyme converts substrates into products at low substrate concentrations ($[S] \\ll K_M$).\n\n### 2. Formula\n- $\\text{Catalytic Efficiency} = \\frac{k_{\\text{cat}}}{K_M}$\n\n### 3. Answer\n- (C) $k_{\\text{cat}} / K_M$\n\n### 4. Key Check\n- MATCH"
+    },
+    {
         "timestamp": "2026-12-03 10:06",
         "day": "Day 1",
         "paper": "BT.pdf",
