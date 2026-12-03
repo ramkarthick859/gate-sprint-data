@@ -4,6 +4,7 @@ import io
 import json
 import os
 import re
+import time
 
 from fpdf import FPDF
 import fitz  # PyMuPDF
@@ -119,6 +120,36 @@ def load_gh_json(token: str, repo: str, branch: str, path: str, default):
 def save_gh_json(token: str, repo: str, branch: str, path: str, payload, sha, commit_msg: str):
     raw = json.dumps(payload, indent=4, ensure_ascii=False).encode("utf-8")
     return gh_put_file(token, repo, branch, path, raw, commit_msg, sha=sha)
+
+
+def generate_with_fallback(
+    client: genai.Client,
+    primary_model: str,
+    contents,
+    config=None,
+    fallback_model: str = "gemini-3.5-flash",
+    max_retries: int = 3,
+):
+    models_to_try = [primary_model]
+    if fallback_model and fallback_model != primary_model:
+        models_to_try.append(fallback_model)
+
+    last_exc = None
+    for mdl in models_to_try:
+        for attempt in range(max_retries):
+            try:
+                if config is not None:
+                    return client.models.generate_content(model=mdl, contents=contents, config=config)
+                return client.models.generate_content(model=mdl, contents=contents)
+            except Exception as exc:
+                last_exc = exc
+                err_str = str(exc)
+                is_transient = "503" in err_str or "UNAVAILABLE" in err_str or "429" in err_str
+                if not is_transient or attempt == max_retries - 1:
+                    break
+                time.sleep(1.5 * (2**attempt))
+
+    raise last_exc
 
 
 def get_initial_tracker() -> dict:
@@ -250,6 +281,16 @@ def extract_text_from_key_file(uploaded_key_file) -> str:
         doc = fitz.open(stream=raw_bytes, filetype="pdf")
         return "\n".join(page.get_text("text") for page in doc)
     return raw_bytes.decode("utf-8", errors="replace")
+
+
+def extract_page_text(pdf_bytes: bytes, page_num: int) -> str:
+    try:
+        doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+        if 1 <= int(page_num) <= len(doc):
+            return (doc[int(page_num) - 1].get_text("text") or "").strip()
+    except Exception:
+        pass
+    return ""
 
 
 def find_page_for_question(pdf_bytes: bytes, q_num: int, fallback_page: int, total_pages: int) -> int:
@@ -835,9 +876,13 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
 
             doc = fitz.open(stream=pdf_bytes, filetype="pdf")
             page_obj = doc[curr_page_now - 1]
-            pix = page_obj.get_pixmap(dpi=160)
-            page_img = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
+
+            disp_pix = page_obj.get_pixmap(dpi=150)
+            page_img = Image.frombytes("RGB", [disp_pix.width, disp_pix.height], disp_pix.samples)
             st.image(page_img, caption=f"{chosen_paper} — Page {curr_page_now}", use_container_width=True)
+
+            fast_pix = page_obj.get_pixmap(dpi=115)
+            gemini_page_img = Image.frombytes("RGB", [fast_pix.width, fast_pix.height], fast_pix.samples)
 
         with right_col:
             st.markdown(f"#### ⚡ Gemini Breakdown for Q.{q_num_now}")
@@ -850,15 +895,16 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
             else:
                 st.caption(f"No answer key entry found for Q.{q_num_now}.")
 
-            send_entire_page = st.checkbox(
-                f"Send Page {curr_page_now} image to Gemini",
-                value=True,
-                key="chk_send_page_img",
-            )
+            extracted_pg_text = extract_page_text(pdf_bytes, curr_page_now)
+            if extracted_pg_text:
+                st.caption(f"📄 Auto-extracted text ready from Page {curr_page_now} ({len(extracted_pg_text)} chars).")
+            else:
+                st.caption(f"🖼️ No embedded text on Page {curr_page_now}; app will automatically send the page image.")
+
             q_text_input = st.text_area(
                 "Optional extra note / pasted question:",
-                height=95,
-                placeholder=f"Leave blank to solve Q.{q_num_now} directly from the page...",
+                height=85,
+                placeholder=f"Leave blank — app automatically grabs Q.{q_num_now} from Page {curr_page_now}...",
                 key="txt_q_prompt",
             )
 
@@ -902,41 +948,50 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
             if solve_clicked:
                 if not GEMINI_API_KEY:
                     st.error("GEMINI_API_KEY is missing in secrets.")
-                elif not send_entire_page and not q_text_input.strip():
-                    st.warning("Check 'Send Page image' or paste question text first.")
                 else:
-                    key_instruction = (
-                        f"\n### 4. Answer Key Verification\nOfficial GATE Key for Q.{q_num_now}: `{official_display}`. "
-                        "For MSQ (e.g., `B;C`), verify every selected option; for NAT ranges (e.g., `0.69 to 0.71`), "
-                        "check if your numerical result falls within the interval. State clearly whether it MATCHES or DIFFERS."
+                    key_line = (
+                        f"Official key for Q.{q_num_now}: `{official_display}`. "
+                        "Verify MSQ options (`B;C`) or NAT range (`0.69 to 0.71`) and state MATCH or DIFFER."
                         if official_display
-                        else "\n### 4. Answer Key Verification\nNo official key answer was provided for this question number."
+                        else "No official key provided."
                     )
                     system_instruction = (
-                        "You are an expert GATE exam tutor. Give a clear, accurate breakdown with these sections:\n"
-                        "### 1. Logic\nStep-by-step physical/conceptual reasoning and given values.\n"
-                        "### 2. Formula\nExact equations needed with variable definitions and units.\n"
-                        "### 3. Answer\nFinal option letter(s) or exact numerical answer with units."
-                        + key_instruction
+                        "Concise GATE tutor. Use short bullets under:\n"
+                        "### 1. Logic\n### 2. Formula\n### 3. Answer\n### 4. Key Check\n"
+                        + key_line
                     )
-                    prompt_text = (
+                    base_instruction = (
                         q_text_input.strip()
                         if q_text_input.strip()
-                        else f"Solve Question {q_num_now} shown on this question paper page. Provide Logic, Formula, Answer, and Answer Key Verification."
+                        else f"Solve Question {q_num_now} concisely."
                     )
-                    contents = [prompt_text]
-                    if send_entire_page:
-                        contents.append(page_img)
+                    if extracted_pg_text:
+                        prompt_text = (
+                            f"{base_instruction}\n\n"
+                            f"--- Page {curr_page_now} Text ---\n"
+                            f"{extracted_pg_text[:8000]}"
+                        )
+                        contents = [prompt_text]
+                    else:
+                        prompt_text = base_instruction
+                        contents = [prompt_text, gemini_page_img]
 
                     try:
                         with st.spinner(f"Gemini is solving Q.{q_num_now}..."):
                             client = genai.Client(api_key=GEMINI_API_KEY)
-                            resp = client.models.generate_content(
-                                model=model_name,
+                            fallback = (
+                                "gemini-3.5-flash"
+                                if model_name == "gemini-3.5-flash-lite"
+                                else "gemini-3.5-flash-lite"
+                            )
+                            resp = generate_with_fallback(
+                                client,
+                                primary_model=model_name,
                                 contents=contents,
                                 config=types.GenerateContentConfig(
                                     system_instruction=system_instruction
                                 ),
+                                fallback_model=fallback,
                             )
                             answer_md = resp.text or "No response returned."
 
@@ -962,7 +1017,7 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
                                 "page": curr_page_now,
                                 "q_num": q_num_now,
                                 "official_key": official_display or official_ans or "",
-                                "prompt": prompt_text,
+                                "prompt": base_instruction,
                                 "solution": answer_md,
                             },
                         )
@@ -1185,12 +1240,19 @@ elif nav_page == "🍳 Weight-Loss Cooking Studio":
                 try:
                     with st.spinner(f"Generating {num_options} high-protein dishes for {raw_grams}g {effective_source}..."):
                         client = genai.Client(api_key=GEMINI_API_KEY)
-                        resp = client.models.generate_content(
-                            model=model_name,
+                        fallback = (
+                            "gemini-3.5-flash"
+                            if model_name == "gemini-3.5-flash-lite"
+                            else "gemini-3.5-flash-lite"
+                        )
+                        resp = generate_with_fallback(
+                            client,
+                            primary_model=model_name,
                             contents=dish_prompt,
                             config=types.GenerateContentConfig(
                                 response_mime_type="application/json"
                             ),
+                            fallback_model=fallback,
                         )
                         dishes_list = json.loads(resp.text)
                         st.session_state.cook_dishes = dishes_list
@@ -1237,9 +1299,16 @@ elif nav_page == "🍳 Weight-Loss Cooking Studio":
                 try:
                     with st.spinner(f"Scaling recipe for {st.session_state.cook_grams}g {st.session_state.cook_ingredient}..."):
                         client = genai.Client(api_key=GEMINI_API_KEY)
-                        resp = client.models.generate_content(
-                            model=model_name,
+                        fallback = (
+                            "gemini-3.5-flash"
+                            if model_name == "gemini-3.5-flash-lite"
+                            else "gemini-3.5-flash-lite"
+                        )
+                        resp = generate_with_fallback(
+                            client,
+                            primary_model=model_name,
                             contents=recipe_prompt,
+                            fallback_model=fallback,
                         )
                         st.session_state.selected_dish_name = chosen_dish
                         st.session_state.cook_recipe_md = resp.text or "No recipe generated."
