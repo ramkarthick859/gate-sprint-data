@@ -1,5 +1,15 @@
 [
     {
+        "timestamp": "2026-12-03 09:49",
+        "day": "Day 1",
+        "paper": "BT.pdf",
+        "page": 13,
+        "q_num": 17,
+        "official_key": "A (MCQ, BT, 1M)",
+        "prompt": "Solve Question 17 shown on this question paper page. Provide Logic, Formula, Answer, and Answer Key Verification.",
+        "solution": "### 1. Logic\nIn biological nitrogen fixation, electrons are transferred to reduce atmospheric nitrogen ($\\text{N}_2$) to ammonia ($\\text{NH}_3$). \n- The physiological electron donor in diazotrophic organisms is typically reduced **ferredoxin** (or flavodoxin).\n- These electrons are first transferred to the **nitrogenase reductase** component (the Fe-protein), which acts as the obligate electron donor to the **nitrogenase** component (the MoFe-protein).\n- Therefore, the correct order of electron flow is:\n  $$\\text{Ferredoxin} \\rightarrow \\text{reductase (Fe-protein)} \\rightarrow \\text{nitrogenase (MoFe-protein)}$$\n\n### 2. Formula\nNot applicable for this conceptual biochemistry question (no numerical calculations required).\n\n### 3. Answer\n**(A)** Ferredoxin $\\rightarrow$ reductase $\\rightarrow$ nitrogenase\n\n### 4. Answer Key Verification\nOfficial GATE Key for Q.17: `A (MCQ, BT, 1M)`\n- My derived answer is **(A)**.\n- It **MATCHES** the official key."
+    },
+    {
         "timestamp": "2026-12-03 09:48",
         "day": "Day 1",
         "paper": "BT.pdf",
