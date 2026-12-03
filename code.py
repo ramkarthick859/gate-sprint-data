@@ -889,7 +889,7 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
 
             q_text_input = st.text_area(
                 "Optional extra note / pasted question:",
-                height=85,
+                height=75,
                 placeholder=f"Leave blank — app solves Q.{q_num_now} from Page {curr_page_now}...",
                 key="txt_q_prompt",
             )
@@ -909,6 +909,19 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
                     use_container_width=True,
                     key="btn_advance_q",
                 )
+
+            # Dedicated prompt box for asking doubts about the current question
+            doubt_input = st.text_area(
+                f"❓ Ask a Doubt on Q.{q_num_now}:",
+                height=75,
+                placeholder=f"Ask why an option is wrong, clarify a formula, or ask a follow-up on Q.{q_num_now}...",
+                key="txt_q_doubt",
+            )
+            ask_doubt_clicked = st.button(
+                f"💬 Ask Doubt on Q.{q_num_now}",
+                use_container_width=True,
+                key="btn_ask_doubt",
+            )
 
             if advance_clicked:
                 next_q = q_num_now + 1
@@ -1007,6 +1020,72 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
                             pyq_logs,
                             pyq_logs_sha,
                             f"Log {solver_day} Q.{q_num_now} solution",
+                        )
+                        st.rerun()
+                    except Exception as e:
+                        st.error(f"Error: {e}")
+
+            if ask_doubt_clicked:
+                if not GEMINI_API_KEY:
+                    st.error("GEMINI_API_KEY is missing in secrets.")
+                elif not doubt_input.strip():
+                    st.warning("Type your doubt in the 'Ask a Doubt' box first.")
+                else:
+                    prev_sol_context = ""
+                    for entry in pyq_logs:
+                        if entry.get("q_num") == q_num_now and entry.get("paper") == chosen_paper:
+                            prev_sol_context = f"\nPrevious breakdown for Q.{q_num_now}:\n{entry.get('solution', '')}\n"
+                            break
+
+                    doubt_system = (
+                        f"Concise GATE tutor answering a student's doubt on Question {q_num_now} from Page {curr_page_now}. "
+                        "Reference the PDF page image directly and answer the doubt clearly with short bullets."
+                    )
+                    doubt_prompt = (
+                        f"Student doubt on Q.{q_num_now}: {doubt_input.strip()}\n"
+                        f"{prev_sol_context}"
+                        f"{f'Official Key: {official_display}' if official_display else ''}"
+                    )
+                    try:
+                        with st.spinner(f"Answering your doubt on Q.{q_num_now}..."):
+                            client = genai.Client(api_key=GEMINI_API_KEY)
+                            fallback = (
+                                "gemini-3.5-flash"
+                                if model_name == "gemini-3.5-flash-lite"
+                                else "gemini-3.5-flash-lite"
+                            )
+                            resp = generate_with_fallback(
+                                client,
+                                primary_model=model_name,
+                                contents=[doubt_prompt, gemini_page_img],
+                                config=types.GenerateContentConfig(
+                                    system_instruction=doubt_system
+                                ),
+                                fallback_model=fallback,
+                            )
+                            doubt_ans = resp.text or "No response returned."
+
+                        pyq_logs.insert(
+                            0,
+                            {
+                                "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M"),
+                                "day": solver_day,
+                                "paper": chosen_paper,
+                                "page": curr_page_now,
+                                "q_num": q_num_now,
+                                "official_key": official_display or official_ans or "",
+                                "prompt": f"Doubt: {doubt_input.strip()}",
+                                "solution": f"### Doubt Clarification (Q.{q_num_now})\n**Question:** {doubt_input.strip()}\n\n{doubt_ans}",
+                            },
+                        )
+                        save_gh_json(
+                            GITHUB_TOKEN,
+                            GITHUB_REPO,
+                            GITHUB_BRANCH,
+                            PYQ_LOG_PATH,
+                            pyq_logs,
+                            pyq_logs_sha,
+                            f"Log {solver_day} Q.{q_num_now} doubt clarification",
                         )
                         st.rerun()
                     except Exception as e:
