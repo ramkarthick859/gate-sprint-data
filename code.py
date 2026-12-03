@@ -506,7 +506,7 @@ if nav_page == "📅 25-Day Daily Tracker":
 # SECTION 2: QUESTION PAPER + GEMINI SOLVER
 # ==========================================
 elif nav_page == "🤖 PYQ Paper & Gemini Solver":
-    st.subheader("Auto-Advancing PYQ Solver (Question Paper + Answer Key)")
+    st.subheader("PYQ Solver (Question Paper + Answer Key)")
 
     if "last_uploaded_pdf_key" not in st.session_state:
         st.session_state.last_uploaded_pdf_key = None
@@ -636,7 +636,7 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
 
     saved_papers = list(paper_state["papers"].keys())
     if not saved_papers:
-        st.info("Upload your GATE PYQ PDF above once. It will auto-advance and resume where you left off.")
+        st.info("Upload your GATE PYQ PDF above once. It will resume where you left off.")
     else:
         top_c1, top_c2, top_c3 = st.columns([2, 1, 1])
         with top_c1:
@@ -858,11 +858,48 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
             q_text_input = st.text_area(
                 "Optional extra note / pasted question:",
                 height=95,
-                placeholder=f"Leave blank to auto-solve Q.{q_num_now} and advance to Q.{q_num_now + 1}...",
+                placeholder=f"Leave blank to solve Q.{q_num_now} directly from the page...",
                 key="txt_q_prompt",
             )
 
-            if st.button(f"🚀 Solve Q.{q_num_now} & Auto-Advance to Q.{q_num_now + 1}", type="primary", key="btn_solve_q"):
+            # Separate Solve and Advance buttons
+            act_c1, act_c2 = st.columns(2)
+            with act_c1:
+                solve_clicked = st.button(
+                    f"🚀 Solve Q.{q_num_now}",
+                    type="primary",
+                    use_container_width=True,
+                    key="btn_solve_q",
+                )
+            with act_c2:
+                advance_clicked = st.button(
+                    f"⏭️ Advance to Q.{q_num_now + 1}",
+                    use_container_width=True,
+                    key="btn_advance_q",
+                )
+
+            if advance_clicked:
+                next_q = q_num_now + 1
+                next_page = find_page_for_question(
+                    pdf_bytes,
+                    next_q,
+                    curr_page_now,
+                    total_pages_now,
+                )
+                p_meta["last_q_num"] = next_q
+                p_meta["current_page"] = next_page
+                save_gh_json(
+                    GITHUB_TOKEN,
+                    GITHUB_REPO,
+                    GITHUB_BRANCH,
+                    PAPER_STATE_PATH,
+                    paper_state,
+                    paper_state_sha,
+                    f"Advance {chosen_paper} to Q.{next_q} (Page {next_page})",
+                )
+                st.rerun()
+
+            if solve_clicked:
                 if not GEMINI_API_KEY:
                     st.error("GEMINI_API_KEY is missing in secrets.")
                 elif not send_entire_page and not q_text_input.strip():
@@ -902,25 +939,6 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
                                 ),
                             )
                             answer_md = resp.text or "No response returned."
-
-                        next_q = q_num_now + 1
-                        next_page = find_page_for_question(
-                            pdf_bytes,
-                            next_q,
-                            curr_page_now,
-                            total_pages_now,
-                        )
-                        p_meta["last_q_num"] = next_q
-                        p_meta["current_page"] = next_page
-                        save_gh_json(
-                            GITHUB_TOKEN,
-                            GITHUB_REPO,
-                            GITHUB_BRANCH,
-                            PAPER_STATE_PATH,
-                            paper_state,
-                            paper_state_sha,
-                            f"Auto-advance {chosen_paper} to Q.{next_q} (Page {next_page})",
-                        )
 
                         tracker_data[solver_day]["pyq_solved_count"] = today_solved + 1
                         if tracker_data[solver_day]["pyq_solved_count"] >= target_qs:
