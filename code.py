@@ -1,21 +1,20 @@
-import streamlit as st
+import base64
+from datetime import date, datetime
+import io
 import json
 import os
 import re
-import io
-import base64
-from datetime import datetime, date
+
 from fpdf import FPDF
-from PIL import Image
 import fitz  # PyMuPDF
-import requests
 from google import genai
 from google.genai import types
+from PIL import Image
+import requests
+import streamlit as st
 
-# --- PAGE CONFIG ---
 st.set_page_config(page_title="25-Day GATE & Fitness Sprint", layout="wide")
 
-# --- GITHUB STORAGE CONFIG ---
 REPO_PREFIX = "gate_app_storage"
 TRACKER_PATH = f"{REPO_PREFIX}/tracker_data.json"
 PAPER_STATE_PATH = f"{REPO_PREFIX}/pyq_paper_state.json"
@@ -37,8 +36,15 @@ PROTEIN_CATALOG = [
     "Custom (Type your own)",
 ]
 
+NAV_PAGES = [
+    "📅 25-Day Daily Tracker",
+    "🤖 PYQ Paper & Gemini Solver",
+    "📐 Formula Vault & PDF",
+    "🍳 Weight-Loss Cooking Studio",
+]
 
-def read_secret(key, default=""):
+
+def read_secret(key: str, default: str = "") -> str:
     try:
         if key in st.secrets and st.secrets[key]:
             return str(st.secrets[key]).strip()
@@ -47,14 +53,13 @@ def read_secret(key, default=""):
     return os.getenv(key, default).strip()
 
 
-# Load credentials strictly from secrets / environment (never rendered in UI)
 GEMINI_API_KEY = read_secret("GEMINI_API_KEY")
 GITHUB_TOKEN = read_secret("GITHUB_TOKEN")
 GITHUB_REPO = read_secret("GITHUB_REPO")
 GITHUB_BRANCH = read_secret("GITHUB_BRANCH", "main") or "main"
 
 
-def gh_headers(token):
+def gh_headers(token: str) -> dict:
     return {
         "Authorization": f"Bearer {token}",
         "Accept": "application/vnd.github+json",
@@ -62,18 +67,17 @@ def gh_headers(token):
     }
 
 
-def gh_get_file(token, repo, branch, path):
+def gh_get_file(token: str, repo: str, branch: str, path: str):
     url = f"https://api.github.com/repos/{repo}/contents/{path}"
     resp = requests.get(url, headers=gh_headers(token), params={"ref": branch}, timeout=25)
     if resp.status_code == 404:
         return None, None
     resp.raise_for_status()
     data = resp.json()
-    content_bytes = base64.b64decode(data["content"])
-    return content_bytes, data["sha"]
+    return base64.b64decode(data["content"]), data["sha"]
 
 
-def gh_put_file(token, repo, branch, path, content_bytes, message, sha=None):
+def gh_put_file(token: str, repo: str, branch: str, path: str, content_bytes: bytes, message: str, sha=None):
     url = f"https://api.github.com/repos/{repo}/contents/{path}"
     payload = {
         "message": message,
@@ -87,7 +91,7 @@ def gh_put_file(token, repo, branch, path, content_bytes, message, sha=None):
     return resp.json()["content"]["sha"]
 
 
-def gh_list_dir(token, repo, branch, folder_path):
+def gh_list_dir(token: str, repo: str, branch: str, folder_path: str) -> list:
     url = f"https://api.github.com/repos/{repo}/contents/{folder_path}"
     resp = requests.get(url, headers=gh_headers(token), params={"ref": branch}, timeout=25)
     if resp.status_code == 404:
@@ -97,19 +101,19 @@ def gh_list_dir(token, repo, branch, folder_path):
     return items if isinstance(items, list) else []
 
 
-def load_gh_json(token, repo, branch, path, default):
+def load_gh_json(token: str, repo: str, branch: str, path: str, default):
     raw, sha = gh_get_file(token, repo, branch, path)
     if raw is None:
         return default, None
     return json.loads(raw.decode("utf-8")), sha
 
 
-def save_gh_json(token, repo, branch, path, payload, sha, commit_msg):
+def save_gh_json(token: str, repo: str, branch: str, path: str, payload, sha, commit_msg: str):
     raw = json.dumps(payload, indent=4, ensure_ascii=False).encode("utf-8")
     return gh_put_file(token, repo, branch, path, raw, commit_msg, sha=sha)
 
 
-def get_initial_tracker():
+def get_initial_tracker() -> dict:
     return {
         f"Day {i}": {
             "date": "",
@@ -124,8 +128,7 @@ def get_initial_tracker():
     }
 
 
-def parse_answer_key(raw_text):
-    """Parses answer key entries like '1: A', 'Q2 - 14.5', '3, B' into {q_num: ans_str}."""
+def parse_answer_key(raw_text: str) -> dict:
     key_map = {}
     if not raw_text:
         return key_map
@@ -137,17 +140,32 @@ def parse_answer_key(raw_text):
     return key_map
 
 
-def extract_text_from_key_file(uploaded_key_file):
+def extract_text_from_key_file(uploaded_key_file) -> str:
     ext = os.path.splitext(uploaded_key_file.name)[1].lower()
     raw_bytes = uploaded_key_file.getvalue()
     if ext == ".pdf":
         doc = fitz.open(stream=raw_bytes, filetype="pdf")
-        pages_text = [page.get_text("text") for page in doc]
-        return "\n".join(pages_text)
+        return "\n".join(page.get_text("text") for page in doc)
     return raw_bytes.decode("utf-8", errors="replace")
 
 
-def save_formula_entry_gh(token, repo, branch, day_num, entry_date, subject, text, uploaded_files=None):
+def find_page_for_question(pdf_bytes: bytes, q_num: int, fallback_page: int, total_pages: int) -> int:
+    try:
+        doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+        patterns = [
+            re.compile(rf"(?im)^\s*(?:Q\.?|Question)?\s*{q_num}\s*[\.\):\-]"),
+            re.compile(rf"(?i)\bQ\.?\s*{q_num}\b"),
+        ]
+        for idx, page in enumerate(doc):
+            txt = page.get_text("text") or ""
+            if any(p.search(txt) for p in patterns):
+                return idx + 1
+    except Exception:
+        pass
+    return max(1, min(int(fallback_page), int(total_pages)))
+
+
+def save_formula_entry_gh(token: str, repo: str, branch: str, day_num: int, entry_date, subject: str, text: str, uploaded_files=None):
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
     formula_folder = f"{REPO_PREFIX}/daily_formulas"
     image_paths = []
@@ -160,29 +178,28 @@ def save_formula_entry_gh(token, repo, branch, day_num, entry_date, subject, tex
                 pdf_doc = fitz.open(stream=file.read(), filetype="pdf")
                 for page in pdf_doc:
                     pix = page.get_pixmap(dpi=160)
-                    img_bytes = pix.tobytes("png")
                     gh_img_path = f"{formula_folder}/day{day_num:02d}_{timestamp}_{img_counter}.png"
                     gh_put_file(
                         token,
                         repo,
                         branch,
                         gh_img_path,
-                        img_bytes,
+                        pix.tobytes("png"),
                         f"Add formula image for Day {day_num}",
                     )
                     image_paths.append(gh_img_path)
                     img_counter += 1
             else:
                 img = Image.open(file).convert("RGB")
-                img_buf = io.BytesIO()
-                img.save(img_buf, format="PNG")
+                buf = io.BytesIO()
+                img.save(buf, format="PNG")
                 gh_img_path = f"{formula_folder}/day{day_num:02d}_{timestamp}_{img_counter}.png"
                 gh_put_file(
                     token,
                     repo,
                     branch,
                     gh_img_path,
-                    img_buf.getvalue(),
+                    buf.getvalue(),
                     f"Add formula image for Day {day_num}",
                 )
                 image_paths.append(gh_img_path)
@@ -208,7 +225,7 @@ def save_formula_entry_gh(token, repo, branch, day_num, entry_date, subject, tex
     )
 
 
-def build_consolidated_pdf_gh(token, repo, branch, start_day, end_day):
+def build_consolidated_pdf_gh(token: str, repo: str, branch: str, start_day: int, end_day: int):
     formula_folder = f"{REPO_PREFIX}/daily_formulas"
     items = gh_list_dir(token, repo, branch, formula_folder)
     meta_items = [it["path"] for it in items if it.get("name", "").endswith(".json")]
@@ -255,12 +272,8 @@ with st.sidebar:
     st.title("🧭 Navigation")
     nav_page = st.radio(
         "Go to section:",
-        [
-            "📅 25-Day Daily Tracker",
-            "🤖 PYQ Paper & Gemini Solver",
-            "📐 Formula Vault & PDF",
-            "🍳 Weight-Loss Cooking Studio",
-        ],
+        NAV_PAGES,
+        key="sidebar_nav_radio",
         label_visibility="collapsed",
     )
 
@@ -269,6 +282,7 @@ with st.sidebar:
         "Gemini Model",
         ["gemini-3.5-flash-lite", "gemini-3.5-flash"],
         index=0,
+        key="gemini_model_select",
     )
 
     gemini_ready = bool(GEMINI_API_KEY)
@@ -276,7 +290,6 @@ with st.sidebar:
     st.caption(f"Gemini Key: {'Configured' if gemini_ready else 'Missing in secrets'}")
     st.caption(f"GitHub Storage: {'Configured' if github_ready else 'Missing in secrets'}")
 
-# --- HEADER ---
 st.title("🚀 25-Day GATE & Fitness Command Center")
 
 if not github_ready:
@@ -286,7 +299,6 @@ if not github_ready:
     )
     st.stop()
 
-# --- LOAD PERSISTENT STATE FROM GITHUB ---
 try:
     tracker_data, tracker_sha = load_gh_json(
         GITHUB_TOKEN, GITHUB_REPO, GITHUB_BRANCH, TRACKER_PATH, get_initial_tracker()
@@ -305,7 +317,6 @@ except Exception as e:
     st.error(f"Unable to load data from GitHub storage: {e}")
     st.stop()
 
-# --- OVERALL PROGRESS ---
 total_tasks = 25 * 4
 completed_tasks = sum(
     sum([v["gate_pyq"], v["gate_revision"], v["workout"], v["steps_diet"]])
@@ -321,7 +332,7 @@ st.caption(
 # ==========================================
 if nav_page == "📅 25-Day Daily Tracker":
     st.subheader("Daily Checklist (GATE + Fitness)")
-    selected_day = st.selectbox("Select Day:", list(tracker_data.keys()))
+    selected_day = st.selectbox("Select Day:", list(tracker_data.keys()), key="tracker_day_select")
     day_info = tracker_data[selected_day]
 
     default_dt = (
@@ -329,27 +340,28 @@ if nav_page == "📅 25-Day Daily Tracker":
         if day_info.get("date")
         else date.today()
     )
-    log_date = st.date_input("Date for this Day:", value=default_dt)
+    log_date = st.date_input("Date for this Day:", value=default_dt, key="tracker_date_input")
 
     col1, col2 = st.columns(2)
     with col1:
         st.markdown("### 📚 GATE Prep")
-        q_done = st.checkbox("Practiced 20–30 PYQs with Gemini", value=day_info["gate_pyq"])
-        rev_done = st.checkbox("Uploaded End-of-Day Formula Sheet", value=day_info["gate_revision"])
+        q_done = st.checkbox("Practiced 20–30 PYQs with Gemini", value=day_info["gate_pyq"], key="chk_pyq")
+        rev_done = st.checkbox("Uploaded End-of-Day Formula Sheet", value=day_info["gate_revision"], key="chk_rev")
         pyq_count = st.number_input(
             "PYQs Completed Today (Target: 20–30)",
             min_value=0,
             max_value=200,
             value=int(day_info.get("pyq_solved_count", 0)),
+            key="num_pyq_count",
         )
     with col2:
         st.markdown("### 💪 Fitness")
-        w_done = st.checkbox("Workout / Walk Completed", value=day_info["workout"])
-        d_done = st.checkbox("Hit Step & Nutrition Target", value=day_info["steps_diet"])
+        w_done = st.checkbox("Workout / Walk Completed", value=day_info["workout"], key="chk_workout")
+        d_done = st.checkbox("Hit Step & Nutrition Target", value=day_info["steps_diet"], key="chk_diet")
 
-    daily_note = st.text_area("Daily Reflection / Weak Concepts:", value=day_info.get("notes", ""))
+    daily_note = st.text_area("Daily Reflection / Weak Concepts:", value=day_info.get("notes", ""), key="txt_daily_note")
 
-    if st.button("💾 Save Day Progress", type="primary"):
+    if st.button("💾 Save Day Progress", type="primary", key="btn_save_day"):
         tracker_data[selected_day] = {
             "date": str(log_date),
             "gate_pyq": q_done,
@@ -391,7 +403,7 @@ if nav_page == "📅 25-Day Daily Tracker":
 # SECTION 2: QUESTION PAPER + GEMINI SOLVER
 # ==========================================
 elif nav_page == "🤖 PYQ Paper & Gemini Solver":
-    st.subheader("Upload Question Paper & Answer Key Once, Then Resume Where You Left Off")
+    st.subheader("Auto-Advancing PYQ Solver (Question Paper + Answer Key)")
 
     if "last_uploaded_pdf_key" not in st.session_state:
         st.session_state.last_uploaded_pdf_key = None
@@ -405,7 +417,6 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
         else 0
     )
 
-    # TWO SEPARATE UPLOAD SECTIONS: 1) Question Paper PDF, 2) Answer Key File
     up_col1, up_col2 = st.columns(2)
 
     with up_col1:
@@ -452,7 +463,7 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
                         )
                         st.session_state.last_uploaded_pdf_key = upload_token
                         st.session_state[f"pdf_bytes_{safe_name}"] = pdf_bytes
-                        st.success(f"Uploaded question paper '{safe_name}' ({len(doc)} pages).")
+                        st.success(f"Uploaded '{safe_name}' ({len(doc)} pages).")
                         st.rerun()
                     except Exception as e:
                         st.error(f"Failed to upload question paper: {e}")
@@ -499,11 +510,11 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
                             st.error(f"Failed to save answer key: {e}")
 
                 existing_key_text = paper_state["papers"][target_paper_for_key].get("answer_key_raw", "")
-                with st.expander("View / Edit Parsed Answer Key Text"):
+                with st.expander("View / Edit Parsed Answer Key"):
                     edited_key = st.text_area(
                         "Key entries (e.g., `1: A`, `2: 14.2`):",
                         value=existing_key_text,
-                        height=110,
+                        height=100,
                         key=f"manual_key_{target_paper_for_key}",
                     )
                     if st.button("💾 Save Key Edits", key=f"save_key_edits_{target_paper_for_key}"):
@@ -517,12 +528,12 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
                             paper_state_sha,
                             f"Update answer key for {target_paper_for_key}",
                         )
-                        st.success("Answer key updated on GitHub!")
+                        st.success("Answer key updated!")
                         st.rerun()
 
     saved_papers = list(paper_state["papers"].keys())
     if not saved_papers:
-        st.info("Upload your GATE PYQ PDF above once. It will auto-resume from your exact bookmark.")
+        st.info("Upload your GATE PYQ PDF above once. It will auto-advance and resume where you left off.")
     else:
         top_c1, top_c2, top_c3 = st.columns([2, 1, 1])
         with top_c1:
@@ -531,10 +542,15 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
                 if paper_state.get("active_paper") in saved_papers
                 else 0
             )
-            chosen_paper = st.selectbox("Active Question Paper:", saved_papers, index=curr_idx)
+            chosen_paper = st.selectbox(
+                "Active Question Paper:",
+                saved_papers,
+                index=curr_idx,
+                key="active_paper_select",
+            )
             if chosen_paper != paper_state["active_paper"]:
                 paper_state["active_paper"] = chosen_paper
-                paper_state_sha = save_gh_json(
+                save_gh_json(
                     GITHUB_TOKEN,
                     GITHUB_REPO,
                     GITHUB_BRANCH,
@@ -551,18 +567,15 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
         parsed_key_map = parse_answer_key(p_meta.get("answer_key_raw", ""))
 
         with top_c2:
-            solver_day = st.selectbox("Today's Day:", list(tracker_data.keys()), key="solver_day")
+            solver_day = st.selectbox("Today's Day:", list(tracker_data.keys()), key="solver_day_select")
         with top_c3:
-            target_qs = st.number_input("Daily Target Qs:", min_value=1, max_value=100, value=25)
-
-        today_solved = int(tracker_data[solver_day].get("pyq_solved_count", 0))
-        st.progress(min(today_solved / target_qs, 1.0))
-        st.caption(
-            f"**Resumed Position:** Page **{p_meta['current_page']}** of {p_meta['total_pages']} · "
-            f"Next Question: **Q{p_meta['last_q_num']}** · "
-            f"Answer Key Entries: **{len(parsed_key_map)}** · "
-            f"**{solver_day} Solved:** {today_solved} / {target_qs}"
-        )
+            target_qs = st.number_input(
+                "Daily Target Qs:",
+                min_value=1,
+                max_value=100,
+                value=25,
+                key="daily_target_qs_num",
+            )
 
         cache_key = f"pdf_bytes_{chosen_paper}"
         if cache_key not in st.session_state or st.session_state[cache_key] is None:
@@ -574,80 +587,130 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
             st.error("Could not load saved PDF from GitHub.")
             st.stop()
 
+        q_num_now = int(p_meta.get("last_q_num", 1))
+        curr_page_now = int(p_meta.get("current_page", 1))
+        total_pages_now = int(p_meta.get("total_pages", 1))
+
+        today_solved = int(tracker_data[solver_day].get("pyq_solved_count", 0))
+        st.progress(min(today_solved / target_qs, 1.0))
+        st.caption(
+            f"**Current Question:** **Q{q_num_now}** · **Page:** **{curr_page_now}**/{total_pages_now} · "
+            f"Answer Key Entries: **{len(parsed_key_map)}** · "
+            f"**{solver_day} Solved:** {today_solved} / {target_qs}"
+        )
+
+        # Step buttons: Previous/Next Page & Previous/Next Question
+        step_c1, step_c2, step_c3, step_c4 = st.columns(4)
+        step_updated = False
+        step_msg = ""
+
+        with step_c1:
+            if st.button("⬅️ Previous Page", disabled=(curr_page_now <= 1), key=f"prev_pg_{chosen_paper}"):
+                p_meta["current_page"] = curr_page_now - 1
+                step_updated = True
+                step_msg = f"Move {chosen_paper} to Page {p_meta['current_page']}"
+        with step_c2:
+            if st.button("➡️ Next Page", disabled=(curr_page_now >= total_pages_now), key=f"next_pg_{chosen_paper}"):
+                p_meta["current_page"] = curr_page_now + 1
+                step_updated = True
+                step_msg = f"Move {chosen_paper} to Page {p_meta['current_page']}"
+        with step_c3:
+            if st.button("⏮️ Previous Question", disabled=(q_num_now <= 1), key=f"prev_q_{chosen_paper}"):
+                prev_q = q_num_now - 1
+                p_meta["last_q_num"] = prev_q
+                p_meta["current_page"] = find_page_for_question(pdf_bytes, prev_q, curr_page_now, total_pages_now)
+                step_updated = True
+                step_msg = f"Move {chosen_paper} to Q{prev_q}"
+        with step_c4:
+            if st.button("⏭️ Next Question", key=f"next_q_{chosen_paper}"):
+                next_q = q_num_now + 1
+                p_meta["last_q_num"] = next_q
+                p_meta["current_page"] = find_page_for_question(pdf_bytes, next_q, curr_page_now, total_pages_now)
+                step_updated = True
+                step_msg = f"Move {chosen_paper} to Q{next_q}"
+
+        if step_updated:
+            save_gh_json(
+                GITHUB_TOKEN,
+                GITHUB_REPO,
+                GITHUB_BRANCH,
+                PAPER_STATE_PATH,
+                paper_state,
+                paper_state_sha,
+                step_msg,
+            )
+            st.rerun()
+
+        q_num_now = int(p_meta.get("last_q_num", 1))
+        curr_page_now = int(p_meta.get("current_page", 1))
+
         left_col, right_col = st.columns([1.15, 1])
 
         with left_col:
-            st.markdown("#### 📄 Question Paper (Bookmarked)")
-            nav1, nav2, nav3, nav4 = st.columns([1, 1.4, 1.4, 1])
-            bookmark_changed = False
+            st.markdown(f"#### 📄 Question Paper — Page {curr_page_now} (Q{q_num_now})")
 
-            with nav1:
-                if st.button("⬅️ Prev Page") and p_meta["current_page"] > 1:
-                    p_meta["current_page"] -= 1
-                    bookmark_changed = True
-            with nav2:
-                new_page = st.number_input(
-                    "Page #",
-                    min_value=1,
-                    max_value=p_meta["total_pages"],
-                    value=int(p_meta["current_page"]),
-                    label_visibility="collapsed",
-                )
-            with nav3:
-                new_q_num = st.number_input(
-                    "Current Q #",
-                    min_value=1,
-                    max_value=200,
-                    value=int(p_meta["last_q_num"]),
-                )
-            with nav4:
-                if st.button("Next Page ➡️") and p_meta["current_page"] < p_meta["total_pages"]:
-                    p_meta["current_page"] += 1
-                    bookmark_changed = True
-
-            if int(new_page) != p_meta["current_page"] or int(new_q_num) != p_meta["last_q_num"]:
-                p_meta["current_page"] = int(new_page)
-                p_meta["last_q_num"] = int(new_q_num)
-                bookmark_changed = True
-
-            if bookmark_changed:
-                paper_state_sha = save_gh_json(
-                    GITHUB_TOKEN,
-                    GITHUB_REPO,
-                    GITHUB_BRANCH,
-                    PAPER_STATE_PATH,
-                    paper_state,
-                    paper_state_sha,
-                    f"Bookmark {chosen_paper} at Page {p_meta['current_page']}, Q{p_meta['last_q_num']}",
-                )
-                st.rerun()
+            with st.expander("🚨 Emergency Override (Manual Page # / Question #)"):
+                em1, em2, em3 = st.columns([1, 1, 1])
+                with em1:
+                    em_page = st.number_input(
+                        "Override Page #",
+                        min_value=1,
+                        max_value=total_pages_now,
+                        value=curr_page_now,
+                        key=f"em_page_{chosen_paper}",
+                    )
+                with em2:
+                    em_q = st.number_input(
+                        "Override Q #",
+                        min_value=1,
+                        max_value=300,
+                        value=q_num_now,
+                        key=f"em_q_{chosen_paper}",
+                    )
+                with em3:
+                    st.write("")
+                    st.write("")
+                    if st.button("Apply Override", key=f"btn_em_{chosen_paper}"):
+                        p_meta["current_page"] = int(em_page)
+                        p_meta["last_q_num"] = int(em_q)
+                        save_gh_json(
+                            GITHUB_TOKEN,
+                            GITHUB_REPO,
+                            GITHUB_BRANCH,
+                            PAPER_STATE_PATH,
+                            paper_state,
+                            paper_state_sha,
+                            f"Emergency override {chosen_paper} -> Page {em_page}, Q{em_q}",
+                        )
+                        st.rerun()
 
             doc = fitz.open(stream=pdf_bytes, filetype="pdf")
-            page_obj = doc[p_meta["current_page"] - 1]
+            page_obj = doc[curr_page_now - 1]
             pix = page_obj.get_pixmap(dpi=160)
             page_img = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
-            st.image(page_img, caption=f"{chosen_paper} — Page {p_meta['current_page']}", use_container_width=True)
+            st.image(page_img, caption=f"{chosen_paper} — Page {curr_page_now}", use_container_width=True)
 
         with right_col:
-            st.markdown("#### ⚡ Ask Gemini (Logic + Formula + Answer + Key Check)")
-            q_num_now = int(p_meta["last_q_num"])
+            st.markdown(f"#### ⚡ Gemini Breakdown for Q{q_num_now}")
             official_ans = parsed_key_map.get(q_num_now)
             if official_ans:
-                st.info(f"🔑 Saved Answer Key for **Q{q_num_now}**: **`{official_ans}`**")
+                st.info(f"🔑 Answer Key for **Q{q_num_now}**: **`{official_ans}`**")
             else:
-                st.caption(f"No answer key entry found for Q{q_num_now} yet.")
+                st.caption(f"No answer key entry for Q{q_num_now}.")
 
             send_entire_page = st.checkbox(
-                f"Send Page {p_meta['current_page']} image to Gemini (focus on Q{q_num_now})",
+                f"Send Page {curr_page_now} image to Gemini",
                 value=True,
+                key="chk_send_page_img",
             )
             q_text_input = st.text_area(
-                "Or paste specific question text / follow-up prompt:",
-                height=110,
-                placeholder=f"Leave blank to solve Q{q_num_now} from the current page image, or paste the exact question text here...",
+                "Optional extra note / pasted question:",
+                height=95,
+                placeholder=f"Leave blank to auto-solve Q{q_num_now} and advance to Q{q_num_now + 1}...",
+                key="txt_q_prompt",
             )
 
-            if st.button("🚀 Get Logic, Formula & Answer (and Advance Q#)", type="primary"):
+            if st.button(f"🚀 Solve Q{q_num_now} & Auto-Advance to Q{q_num_now + 1}", type="primary", key="btn_solve_q"):
                 if not GEMINI_API_KEY:
                     st.error("GEMINI_API_KEY is missing in secrets.")
                 elif not send_entire_page and not q_text_input.strip():
@@ -687,7 +750,15 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
                             )
                             answer_md = resp.text or "No response returned."
 
-                        p_meta["last_q_num"] = q_num_now + 1
+                        next_q = q_num_now + 1
+                        next_page = find_page_for_question(
+                            pdf_bytes,
+                            next_q,
+                            curr_page_now,
+                            total_pages_now,
+                        )
+                        p_meta["last_q_num"] = next_q
+                        p_meta["current_page"] = next_page
                         save_gh_json(
                             GITHUB_TOKEN,
                             GITHUB_REPO,
@@ -695,7 +766,7 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
                             PAPER_STATE_PATH,
                             paper_state,
                             paper_state_sha,
-                            f"Advance {chosen_paper} to Q{p_meta['last_q_num']}",
+                            f"Auto-advance {chosen_paper} to Q{next_q} (Page {next_page})",
                         )
 
                         tracker_data[solver_day]["pyq_solved_count"] = today_solved + 1
@@ -717,7 +788,7 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
                                 "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M"),
                                 "day": solver_day,
                                 "paper": chosen_paper,
-                                "page": p_meta["current_page"],
+                                "page": curr_page_now,
                                 "q_num": q_num_now,
                                 "official_key": official_ans or "",
                                 "prompt": prompt_text,
@@ -769,16 +840,18 @@ elif nav_page == "📐 Formula Vault & PDF":
 
     with left_f:
         st.markdown("### 1️⃣ Upload End-of-Day Formula Sheet")
-        f_day_num = st.number_input("Day Number (1 to 25):", min_value=1, max_value=25, value=1)
+        f_day_num = st.number_input("Day Number (1 to 25):", min_value=1, max_value=25, value=1, key="f_day_num")
         f_date = st.date_input("Date:", value=date.today(), key="formula_date_input")
         f_subject = st.text_input(
             "Topic / Subject Covered Today:",
             placeholder="e.g., Mass Transfer & Bioreactor Design Formulas",
+            key="f_subject",
         )
         f_notes = st.text_area(
             "Typed Key Formulas / Takeaways (Optional):",
             height=110,
             placeholder="Write any extra formulas or rules you learned today...",
+            key="f_notes",
         )
         f_files = st.file_uploader(
             "Upload Formula Sheet Photos or PDF (PNG, JPG, PDF):",
@@ -787,7 +860,7 @@ elif nav_page == "📐 Formula Vault & PDF":
             key="end_of_day_formulas",
         )
 
-        if st.button("💾 Save End-of-Day Formula Sheet", type="primary"):
+        if st.button("💾 Save End-of-Day Formula Sheet", type="primary", key="btn_save_formula"):
             if not f_notes.strip() and not f_files:
                 st.warning("Upload at least one image/PDF or type some notes before saving.")
             else:
@@ -824,9 +897,9 @@ elif nav_page == "📐 Formula Vault & PDF":
         st.markdown("### 2️⃣ View & Download Consolidated Notes (Day X to Day Y)")
         r1, r2 = st.columns(2)
         with r1:
-            start_day = st.number_input("From Day:", min_value=1, max_value=25, value=1)
+            start_day = st.number_input("From Day:", min_value=1, max_value=25, value=1, key="start_day_num")
         with r2:
-            end_day = st.number_input("To Day:", min_value=1, max_value=25, value=25)
+            end_day = st.number_input("To Day:", min_value=1, max_value=25, value=25, key="end_day_num")
 
         if start_day > end_day:
             st.error("'From Day' cannot be greater than 'To Day'.")
@@ -882,6 +955,7 @@ elif nav_page == "🍳 Weight-Loss Cooking Studio":
                 "Pick a High-Protein Source:",
                 PROTEIN_CATALOG,
                 index=0,
+                key="cook_protein_preset",
             )
         with c2:
             raw_grams = st.number_input(
@@ -890,6 +964,7 @@ elif nav_page == "🍳 Weight-Loss Cooking Studio":
                 max_value=5000,
                 value=250,
                 step=10,
+                key="cook_raw_grams",
             )
 
         custom_source = ""
@@ -897,6 +972,7 @@ elif nav_page == "🍳 Weight-Loss Cooking Studio":
             custom_source = st.text_input(
                 "Enter Custom Protein / Food Source:",
                 placeholder="e.g., Chicken breast, Prawns, Eggs, Paneer, Soya chunks",
+                key="cook_custom_source",
             )
 
         c3, c4 = st.columns([2, 1])
@@ -904,9 +980,10 @@ elif nav_page == "🍳 Weight-Loss Cooking Studio":
             style_pref = st.text_input(
                 "Cuisine / Cooking Style Preference (Optional):",
                 placeholder="e.g., South Indian pepper roast, Pan-seared, Air fryer, High-protein bowl",
+                key="cook_style_pref",
             )
         with c4:
-            num_options = st.selectbox("Number of High-Protein Options:", [6, 8, 10], index=1)
+            num_options = st.selectbox("Number of High-Protein Options:", [6, 8, 10], index=1, key="cook_num_options")
 
         effective_source = (
             custom_source.strip()
@@ -914,7 +991,7 @@ elif nav_page == "🍳 Weight-Loss Cooking Studio":
             else selected_protein_preset
         )
 
-        if st.button("🥗 Generate High-Protein Weight-Loss Options", type="primary"):
+        if st.button("🥗 Generate High-Protein Weight-Loss Options", type="primary", key="btn_gen_dishes"):
             if not GEMINI_API_KEY:
                 st.error("GEMINI_API_KEY is missing in secrets.")
             elif not effective_source:
@@ -952,7 +1029,6 @@ elif nav_page == "🍳 Weight-Loss Cooking Studio":
                 except Exception as e:
                     st.error(f"Could not generate dish options: {e}")
 
-    # Step 2: Display dish cards & let user pick one for exact quantities + step-by-step recipe
     if st.session_state.cook_dishes:
         st.markdown(
             f"### 🍽️ High-Protein Weight-Loss Options for **{st.session_state.cook_grams}g {st.session_state.cook_ingredient}**"
@@ -970,9 +1046,9 @@ elif nav_page == "🍳 Weight-Loss Cooking Studio":
 
         st.divider()
         dish_names = [d.get("name", f"Dish {i+1}") for i, d in enumerate(st.session_state.cook_dishes)]
-        chosen_dish = st.selectbox("Choose the Dish You Want to Cook:", dish_names)
+        chosen_dish = st.selectbox("Choose the Dish You Want to Cook:", dish_names, key="cook_chosen_dish")
 
-        if st.button("👨‍🍳 Show Exact Ingredients & Step-by-Step Procedure", type="primary"):
+        if st.button("👨‍🍳 Show Exact Ingredients & Step-by-Step Procedure", type="primary", key="btn_gen_recipe"):
             if not GEMINI_API_KEY:
                 st.error("GEMINI_API_KEY is missing in secrets.")
             else:
