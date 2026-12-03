@@ -1,5 +1,15 @@
 [
     {
+        "timestamp": "2026-12-03 10:06",
+        "day": "Day 1",
+        "paper": "BT.pdf",
+        "page": 14,
+        "q_num": 20,
+        "official_key": "C (MCQ, BT, 1M)",
+        "prompt": "Solve ONLY Question 20 from Page 14 concisely.",
+        "solution": "### 1. Logic\n- Chloramphenicol binds to the 50S ribosomal subunit and inhibits peptidyl transferase activity, thereby preventing peptide bond formation during protein chain elongation.\n- Rifampicin inhibits bacterial RNA polymerase; Tetracycline blocks aminoacyl-tRNA binding to the A-site; Bleomycin causes DNA strand breaks.\n\n### 2. Formula\n- N/A (Factual antibiotic mechanism question)\n\n### 3. Answer\n- (C) Chloramphenicol\n\n### 4. Key Check\n- MATCH"
+    },
+    {
         "timestamp": "2026-12-03 10:01",
         "day": "Day 1",
         "paper": "BT.pdf",
