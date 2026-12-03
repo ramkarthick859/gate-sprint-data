@@ -1,5 +1,15 @@
 [
     {
+        "timestamp": "2026-12-03 11:09",
+        "day": "Day 1",
+        "paper": "BT.pdf",
+        "page": 21,
+        "q_num": 35,
+        "official_key": "0.016 to 0.017 (NAT, BT, 1M)",
+        "prompt": "Solve ONLY Question 35 from Page 21 concisely.",
+        "solution": "### 1. Logic\n* 1 IU (International Unit) = $1\\ \\mu\\text{mol}$ of substrate converted per minute.\n* Substrate converted per hour = $10\\text{ mM} = 10\\ \\mu\\text{mol}/\\mu\\text{L}$ (wait, $10\\text{ mM} = 10\\ \\mu\\text{mol/mL}$).\n* Per minute conversion rate = $\\frac{10\\ \\mu\\text{mol/mL}}{60\\text{ min}} = \\frac{1}{6}\\ \\mu\\text{mol mL}^{-1}\\text{min}^{-1}$.\n* Enzyme concentration = $10\\ \\mu\\text{g mL}^{-1}$.\n* Specific activity = $\\frac{\\text{Activity (IU/mL)}}{\\text{Enzyme conc. (}\\mu\\text{g/mL)}}$.\n\n### 2. Formula\n$$\\text{Specific Activity} = \\frac{(10 \\times 10^{-3}\\text{ mol L}^{-1} \\times 10^6\\ \\mu\\text{mol/mmol}) / 60\\text{ min}}{10\\ \\mu\\text{g mL}^{-1}}$$\n$$\\text{Activity in IU/mL} = \\frac{10\\ \\mu\\text{mol mL}^{-1}}{60\\text{ min}} = 0.1667\\text{ IU mL}^{-1}$$\n$$\\text{Specific Activity} = \\frac{0.1667}{10} = 0.01667\\text{ IU }\\mu\\text{g}^{-1}$$\n\n### 3. Answer\n* `0.017` (Range: 0.016 to 0.017)\n\n### 4. Key Check\n* MATCH"
+    },
+    {
         "timestamp": "2026-12-03 10:26",
         "day": "Day 1",
         "paper": "BT.pdf",
