@@ -1,5 +1,15 @@
 [
     {
+        "timestamp": "2026-12-03 10:15",
+        "day": "Day 1",
+        "paper": "BT.pdf",
+        "page": 15,
+        "q_num": 22,
+        "official_key": "B (MCQ, BT, 1M)",
+        "prompt": "Doubt: why other options are wrong",
+        "solution": "### Doubt Clarification (Q.22)\n**Question:** why other options are wrong\n\nBased on **Page 15, Question 22** of the attached GATE paper, here is why the other options are incorrect:\n\n* **(A) DNA gyrase:** Acts as a topoisomerase to relieve supercoiling/torsional strain ahead of the replication fork, not remove RNA primers.\n* **(C) Primase:** An RNA polymerase that *synthesizes* the RNA primers, it does not remove them.\n* **(D) DNA Polymerase III:** The primary replicative enzyme responsible for elongating the DNA strand ($5'\\to 3'$ polymerization); it lacks the $5'\\to 3'$ exonuclease activity needed to remove RNA primers."
+    },
+    {
         "timestamp": "2026-12-03 10:08",
         "day": "Day 1",
         "paper": "BT.pdf",
