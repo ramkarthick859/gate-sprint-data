@@ -1,5 +1,15 @@
 [
     {
+        "timestamp": "2026-12-03 09:48",
+        "day": "Day 1",
+        "paper": "BT.pdf",
+        "page": 12,
+        "q_num": 16,
+        "official_key": "B (MCQ, BT, 1M)",
+        "prompt": "Solve Question 16 shown on this question paper page. Provide Logic, Formula, Answer, and Answer Key Verification.",
+        "solution": "Based on the provided image, here is the detailed solution for **Question 16**:\n\n---\n\n### 1. Logic\n- **Reactive Oxygen Species (ROS)** such as hydrogen peroxide can cause oxidative stress in cells. \n- To protect themselves against oxidative damage, cells require reducing equivalents in the form of **NADPH**.\n- **Glucose 6-phosphate dehydrogenase (G6PD)** is the rate-limiting enzyme of the oxidative phase of the pentose phosphate pathway (PPP). It catalyzes the conversion of glucose 6-phosphate to 6-phosphoglucono-$\\delta$-lactone while reducing $\\text{NADP}^+$ to **$\\text{NADPH}$**.\n- The produced NADPH maintains the supply of reduced glutathione, which directly neutralizes reactive oxygen species, thereby protecting the cell from oxidative damage.\n- The other enzymes listed (Hexokinase, Enolase, Pyruvate kinase) are key enzymes of glycolysis and are not primarily involved in cellular antioxidant defense.\n\n---\n\n### 2. Formula\nNo mathematical formulas are needed for this conceptual biochemistry question. The relevant biochemical reaction catalyzed by Glucose 6-phosphate dehydrogenase is:\n$$\\text{Glucose 6-phosphate} + \\text{NADP}^+ \\xrightarrow{\\text{G6PD}} \\text{6-Phosphoglucono-}\\delta\\text{-lactone} + \\text{NADPH} + \\text{H}^+$$\n\n---\n\n### 3. Answer\n**(B) Glucose 6-phosphate dehydrogenase**\n\n---\n\n### 4. Answer Key Verification\n- **Official GATE Key for Q.16:** `B (MCQ, BT, 1M)`\n- **Comparison:** Our derived answer matches option `(B)` precisely.\n- **Status:** **MATCHES**"
+    },
+    {
         "timestamp": "2026-12-03 09:47",
         "day": "Day 1",
         "paper": "BT.pdf",
