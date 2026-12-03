@@ -130,10 +130,9 @@ def get_initial_tracker() -> dict:
 
 def parse_answer_key(raw_text: str) -> dict:
     """
-    Parses GATE answer key rows like:
-      1 | 2 | MCQ | GA | A | 1
-      27 | 2 | MSQ | BT | B;C | 1
-      51 | 2 | NAT | BT | 0.69 to 0.71 | 2
+    Parses GATE answer key rows whether extracted on a single line or across
+    consecutive lines per entry:
+      Q. No. | Session | Question Type | Section | Key/Range | Marks
     Returns {q_num: {"type": q_type, "section": sec, "key": key_val, "marks": marks}}.
     """
     key_map = {}
@@ -141,33 +140,77 @@ def parse_answer_key(raw_text: str) -> dict:
         return key_map
 
     lines = [ln.strip() for ln in raw_text.splitlines() if ln.strip()]
+
+    # 1. Single-line rows (e.g., "3 | 2 | MCQ | GA | A | 1" or "3  2  MCQ  GA  A  1")
     row_pattern = re.compile(
         r"^(?:Q\.?\s*)?(\d{1,3})\s*(?:\||\t|\s{2,})\s*(\d+)\s*(?:\||\t|\s{2,})\s*"
         r"(MCQ|MSQ|NAT)\s*(?:\||\t|\s{2,})\s*([A-Z]{1,4})\s*(?:\||\t|\s{2,})\s*"
         r"(.+?)\s*(?:\||\t|\s{2,})\s*(\d+(?:\.\d+)?)\s*$",
         re.IGNORECASE,
     )
-
     for ln in lines:
         m = row_pattern.match(ln)
         if m:
             q_num = int(m.group(1))
-            q_type = m.group(3).upper()
-            section = m.group(4).upper()
-            key_val = re.sub(r"\s+", " ", m.group(5).strip())
-            marks = m.group(6).strip()
             key_map[q_num] = {
-                "type": q_type,
-                "section": section,
-                "key": key_val,
-                "marks": marks,
+                "type": m.group(3).upper(),
+                "section": m.group(4).upper(),
+                "key": re.sub(r"\s+", " ", m.group(5).strip()),
+                "marks": m.group(6).strip(),
             }
 
-    # Fallback if text is pasted simply as "1: A" or "1 - 0.69 to 0.71"
+    # 2. Multi-line block rows (each column extracted as its own line)
+    q_pat = re.compile(r"^(?:Q\.?\s*)?(\d{1,3})$", re.IGNORECASE)
+    sess_pat = re.compile(r"^\d+$")
+    type_pat = re.compile(r"^(MCQ|MSQ|NAT)$", re.IGNORECASE)
+    sec_pat = re.compile(r"^([A-Z]{1,4})$")
+    marks_pat = re.compile(r"^\d+(?:\.\d+)?$")
+
+    i = 0
+    while i + 3 < len(lines):
+        m_q = q_pat.match(lines[i])
+        if m_q:
+            q_num = int(m_q.group(1))
+            if 1 <= q_num <= 200:
+                idx = i + 1
+                if idx < len(lines) and sess_pat.match(lines[idx]):
+                    idx += 1
+                if idx < len(lines) and type_pat.match(lines[idx]):
+                    q_type = lines[idx].upper()
+                    idx += 1
+                    sec = ""
+                    if idx < len(lines) and sec_pat.match(lines[idx]):
+                        sec = lines[idx].upper()
+                        idx += 1
+                    key_parts = []
+                    while idx < len(lines):
+                        if marks_pat.match(lines[idx]) and (
+                            idx + 1 >= len(lines) or q_pat.match(lines[idx + 1])
+                        ):
+                            marks_val = lines[idx]
+                            idx += 1
+                            key_val = re.sub(r"\s+", " ", " ".join(key_parts)).strip()
+                            if key_val and q_num not in key_map:
+                                key_map[q_num] = {
+                                    "type": q_type,
+                                    "section": sec,
+                                    "key": key_val,
+                                    "marks": marks_val,
+                                }
+                            i = idx
+                            break
+                        key_parts.append(lines[idx])
+                        idx += 1
+                    else:
+                        i += 1
+                    continue
+        i += 1
+
+    # 3. Fallback for "3: A" or "3 - 0.69 to 0.71"
     if not key_map:
         for m in re.finditer(r"(?im)^\s*(?:Q\.?\s*)?(\d{1,3})\s*[:=\-]\s*(.+?)\s*$", raw_text):
             q_num = int(m.group(1))
-            if 1 <= q_num <= 100 and q_num not in key_map:
+            if 1 <= q_num <= 200 and q_num not in key_map:
                 key_map[q_num] = {
                     "type": "",
                     "section": "",
