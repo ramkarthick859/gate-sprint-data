@@ -1,5 +1,15 @@
 [
     {
+        "timestamp": "2026-12-03 11:12",
+        "day": "Day 1",
+        "paper": "BT.pdf",
+        "page": 22,
+        "q_num": 36,
+        "official_key": "B (MCQ, BT, 2M)",
+        "prompt": "Solve ONLY Question 36 from Page 22 concisely.",
+        "solution": "### 1. Logic\n* The output in Laplace domain is given by $Y(s) = U(s) \\cdot G_p(s)$.\n* Substitute $U(s) = \\frac{M}{s}$ and $G_p(s) = \\frac{K_p}{\\tau_p s + 1}$.\n* Apply inverse Laplace transform to find the time-domain response $y(t)$.\n\n### 2. Formula\n* $Y(s) = \\frac{M}{s} \\cdot \\frac{K_p}{\\tau_p s + 1} = \\frac{M K_p}{s(\\tau_p s + 1)}$\n* Using partial fraction expansion: $\\frac{1}{s(\\tau_p s + 1)} = \\frac{1}{s} - \\frac{\\tau_p}{\\tau_p s + 1} = \\frac{1}{s} - \\frac{1}{s + \\frac{1}{\\tau_p}}$\n* Taking inverse Laplace transform: $\\mathcal{L}^{-1}\\left\\{\\frac{1}{s} - \\frac{1}{s + \\frac{1}{\\tau_p}}\\right\\} = 1 - e^{-t/\\tau_p}$\n\n### 3. Answer\n* $y(t) = MK_p(1 - e^{-t/\\tau_p})$, which corresponds to option (B).\n\n### 4. Key Check\n* MATCH"
+    },
+    {
         "timestamp": "2026-12-03 11:11",
         "day": "Day 1",
         "paper": "BT.pdf",
