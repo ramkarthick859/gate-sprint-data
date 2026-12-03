@@ -129,15 +129,70 @@ def get_initial_tracker() -> dict:
 
 
 def parse_answer_key(raw_text: str) -> dict:
+    """
+    Parses GATE answer key rows like:
+      1 | 2 | MCQ | GA | A | 1
+      27 | 2 | MSQ | BT | B;C | 1
+      51 | 2 | NAT | BT | 0.69 to 0.71 | 2
+    Returns {q_num: {"type": q_type, "section": sec, "key": key_val, "marks": marks}}.
+    """
     key_map = {}
     if not raw_text:
         return key_map
-    for match in re.finditer(r"(?im)^\s*(?:Q|q)?\s*(\d{1,3})\s*[:=\-\)\.]\s*([^\s,;]+)", raw_text):
-        q_num = int(match.group(1))
-        ans_val = match.group(2).strip().rstrip(",;")
-        if ans_val:
-            key_map[q_num] = ans_val
+
+    lines = [ln.strip() for ln in raw_text.splitlines() if ln.strip()]
+    row_pattern = re.compile(
+        r"^(?:Q\.?\s*)?(\d{1,3})\s*(?:\||\t|\s{2,})\s*(\d+)\s*(?:\||\t|\s{2,})\s*"
+        r"(MCQ|MSQ|NAT)\s*(?:\||\t|\s{2,})\s*([A-Z]{1,4})\s*(?:\||\t|\s{2,})\s*"
+        r"(.+?)\s*(?:\||\t|\s{2,})\s*(\d+(?:\.\d+)?)\s*$",
+        re.IGNORECASE,
+    )
+
+    for ln in lines:
+        m = row_pattern.match(ln)
+        if m:
+            q_num = int(m.group(1))
+            q_type = m.group(3).upper()
+            section = m.group(4).upper()
+            key_val = re.sub(r"\s+", " ", m.group(5).strip())
+            marks = m.group(6).strip()
+            key_map[q_num] = {
+                "type": q_type,
+                "section": section,
+                "key": key_val,
+                "marks": marks,
+            }
+
+    # Fallback if text is pasted simply as "1: A" or "1 - 0.69 to 0.71"
+    if not key_map:
+        for m in re.finditer(r"(?im)^\s*(?:Q\.?\s*)?(\d{1,3})\s*[:=\-]\s*(.+?)\s*$", raw_text):
+            q_num = int(m.group(1))
+            if 1 <= q_num <= 100 and q_num not in key_map:
+                key_map[q_num] = {
+                    "type": "",
+                    "section": "",
+                    "key": m.group(2).strip(),
+                    "marks": "",
+                }
+
     return key_map
+
+
+def get_key_display(parsed_key_map: dict, q_num: int) -> str:
+    entry = parsed_key_map.get(q_num)
+    if not entry:
+        return ""
+    meta_parts = [
+        p
+        for p in [
+            entry.get("type"),
+            entry.get("section"),
+            f"{entry['marks']}M" if entry.get("marks") else "",
+        ]
+        if p
+    ]
+    suffix = f" ({', '.join(meta_parts)})" if meta_parts else ""
+    return f"{entry['key']}{suffix}"
 
 
 def extract_text_from_key_file(uploaded_key_file) -> str:
@@ -470,7 +525,7 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
 
     with up_col2:
         with st.container(border=True):
-            st.markdown("### 2️⃣ Upload Answer Key (.txt or .pdf)")
+            st.markdown("### 2️⃣ Upload Answer Key (.pdf or .txt)")
             if not saved_papers:
                 st.info("Upload a question paper on the left first so the answer key attaches to it.")
             else:
@@ -481,8 +536,8 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
                     key="target_key_paper_select",
                 )
                 key_file = st.file_uploader(
-                    "Choose Answer Key File (.txt or .pdf)",
-                    type=["txt", "pdf"],
+                    "Choose Answer Key File (.pdf or .txt)",
+                    type=["pdf", "txt"],
                     key="upload_answer_key_file",
                 )
                 if key_file is not None:
@@ -503,7 +558,7 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
                             )
                             st.session_state.last_uploaded_key_token = key_token
                             st.success(
-                                f"Saved answer key for '{target_paper_for_key}' ({len(parsed_preview)} answers parsed)."
+                                f"Saved answer key for '{target_paper_for_key}' ({len(parsed_preview)} questions parsed)."
                             )
                             st.rerun()
                         except Exception as e:
@@ -512,7 +567,7 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
                 existing_key_text = paper_state["papers"][target_paper_for_key].get("answer_key_raw", "")
                 with st.expander("View / Edit Parsed Answer Key"):
                     edited_key = st.text_area(
-                        "Key entries (e.g., `1: A`, `2: 14.2`):",
+                        "GATE Key Table Text:",
                         value=existing_key_text,
                         height=100,
                         key=f"manual_key_{target_paper_for_key}",
@@ -594,8 +649,8 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
         today_solved = int(tracker_data[solver_day].get("pyq_solved_count", 0))
         st.progress(min(today_solved / target_qs, 1.0))
         st.caption(
-            f"**Current Question:** **Q{q_num_now}** · **Page:** **{curr_page_now}**/{total_pages_now} · "
-            f"Answer Key Entries: **{len(parsed_key_map)}** · "
+            f"**Current Question:** **Q.{q_num_now}** · **Page:** **{curr_page_now}**/{total_pages_now} · "
+            f"Answer Key Parsed: **{len(parsed_key_map)} Qs** · "
             f"**{solver_day} Solved:** {today_solved} / {target_qs}"
         )
 
@@ -620,14 +675,14 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
                 p_meta["last_q_num"] = prev_q
                 p_meta["current_page"] = find_page_for_question(pdf_bytes, prev_q, curr_page_now, total_pages_now)
                 step_updated = True
-                step_msg = f"Move {chosen_paper} to Q{prev_q}"
+                step_msg = f"Move {chosen_paper} to Q.{prev_q}"
         with step_c4:
             if st.button("⏭️ Next Question", key=f"next_q_{chosen_paper}"):
                 next_q = q_num_now + 1
                 p_meta["last_q_num"] = next_q
                 p_meta["current_page"] = find_page_for_question(pdf_bytes, next_q, curr_page_now, total_pages_now)
                 step_updated = True
-                step_msg = f"Move {chosen_paper} to Q{next_q}"
+                step_msg = f"Move {chosen_paper} to Q.{next_q}"
 
         if step_updated:
             save_gh_json(
@@ -647,7 +702,7 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
         left_col, right_col = st.columns([1.15, 1])
 
         with left_col:
-            st.markdown(f"#### 📄 Question Paper — Page {curr_page_now} (Q{q_num_now})")
+            st.markdown(f"#### 📄 Question Paper — Page {curr_page_now} (Q.{q_num_now})")
 
             with st.expander("🚨 Emergency Override (Manual Page # / Question #)"):
                 em1, em2, em3 = st.columns([1, 1, 1])
@@ -680,7 +735,7 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
                             PAPER_STATE_PATH,
                             paper_state,
                             paper_state_sha,
-                            f"Emergency override {chosen_paper} -> Page {em_page}, Q{em_q}",
+                            f"Emergency override {chosen_paper} -> Page {em_page}, Q.{em_q}",
                         )
                         st.rerun()
 
@@ -691,12 +746,15 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
             st.image(page_img, caption=f"{chosen_paper} — Page {curr_page_now}", use_container_width=True)
 
         with right_col:
-            st.markdown(f"#### ⚡ Gemini Breakdown for Q{q_num_now}")
-            official_ans = parsed_key_map.get(q_num_now)
-            if official_ans:
-                st.info(f"🔑 Answer Key for **Q{q_num_now}**: **`{official_ans}`**")
+            st.markdown(f"#### ⚡ Gemini Breakdown for Q.{q_num_now}")
+            official_entry = parsed_key_map.get(q_num_now)
+            official_ans = official_entry["key"] if official_entry else ""
+            official_display = get_key_display(parsed_key_map, q_num_now)
+
+            if official_display:
+                st.info(f"🔑 Answer Key for **Q.{q_num_now}**: **`{official_display}`**")
             else:
-                st.caption(f"No answer key entry for Q{q_num_now}.")
+                st.caption(f"No answer key entry found for Q.{q_num_now}.")
 
             send_entire_page = st.checkbox(
                 f"Send Page {curr_page_now} image to Gemini",
@@ -706,27 +764,28 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
             q_text_input = st.text_area(
                 "Optional extra note / pasted question:",
                 height=95,
-                placeholder=f"Leave blank to auto-solve Q{q_num_now} and advance to Q{q_num_now + 1}...",
+                placeholder=f"Leave blank to auto-solve Q.{q_num_now} and advance to Q.{q_num_now + 1}...",
                 key="txt_q_prompt",
             )
 
-            if st.button(f"🚀 Solve Q{q_num_now} & Auto-Advance to Q{q_num_now + 1}", type="primary", key="btn_solve_q"):
+            if st.button(f"🚀 Solve Q.{q_num_now} & Auto-Advance to Q.{q_num_now + 1}", type="primary", key="btn_solve_q"):
                 if not GEMINI_API_KEY:
                     st.error("GEMINI_API_KEY is missing in secrets.")
                 elif not send_entire_page and not q_text_input.strip():
                     st.warning("Check 'Send Page image' or paste question text first.")
                 else:
                     key_instruction = (
-                        f"\n### 4. Answer Key Verification\nOfficial Answer Key for Q{q_num_now}: `{official_ans}`. "
-                        "Compare your final answer against this key and state clearly whether it MATCHES or DIFFERS (and explain why if it differs)."
-                        if official_ans
+                        f"\n### 4. Answer Key Verification\nOfficial GATE Key for Q.{q_num_now}: `{official_display}`. "
+                        "For MSQ (e.g., `B;C`), verify every selected option; for NAT ranges (e.g., `0.69 to 0.71`), "
+                        "check if your numerical result falls within the interval. State clearly whether it MATCHES or DIFFERS."
+                        if official_display
                         else "\n### 4. Answer Key Verification\nNo official key answer was provided for this question number."
                     )
                     system_instruction = (
                         "You are an expert GATE exam tutor. Give a clear, accurate breakdown with these sections:\n"
                         "### 1. Logic\nStep-by-step physical/conceptual reasoning and given values.\n"
                         "### 2. Formula\nExact equations needed with variable definitions and units.\n"
-                        "### 3. Answer\nFinal option letter or exact numerical answer with units."
+                        "### 3. Answer\nFinal option letter(s) or exact numerical answer with units."
                         + key_instruction
                     )
                     prompt_text = (
@@ -739,7 +798,7 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
                         contents.append(page_img)
 
                     try:
-                        with st.spinner(f"Gemini is solving Q{q_num_now}..."):
+                        with st.spinner(f"Gemini is solving Q.{q_num_now}..."):
                             client = genai.Client(api_key=GEMINI_API_KEY)
                             resp = client.models.generate_content(
                                 model=model_name,
@@ -766,7 +825,7 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
                             PAPER_STATE_PATH,
                             paper_state,
                             paper_state_sha,
-                            f"Auto-advance {chosen_paper} to Q{next_q} (Page {next_page})",
+                            f"Auto-advance {chosen_paper} to Q.{next_q} (Page {next_page})",
                         )
 
                         tracker_data[solver_day]["pyq_solved_count"] = today_solved + 1
@@ -790,7 +849,7 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
                                 "paper": chosen_paper,
                                 "page": curr_page_now,
                                 "q_num": q_num_now,
-                                "official_key": official_ans or "",
+                                "official_key": official_display or official_ans or "",
                                 "prompt": prompt_text,
                                 "solution": answer_md,
                             },
@@ -802,7 +861,7 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
                             PYQ_LOG_PATH,
                             pyq_logs,
                             pyq_logs_sha,
-                            f"Log {solver_day} Q{q_num_now} solution",
+                            f"Log {solver_day} Q.{q_num_now} solution",
                         )
                         st.rerun()
                     except Exception as e:
@@ -813,7 +872,7 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
             for idx, item in enumerate(pyq_logs[:10]):
                 key_badge = f" · Key: `{item['official_key']}`" if item.get("official_key") else ""
                 with st.expander(
-                    f"{item['day']} · Q{item['q_num']} (Page {item['page']}){key_badge} — {item['paper']}",
+                    f"{item['day']} · Q.{item['q_num']} (Page {item['page']}){key_badge} — {item['paper']}",
                     expanded=(idx == 0),
                 ):
                     st.markdown(item["solution"])
@@ -825,7 +884,7 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
                             GITHUB_BRANCH,
                             day_num=day_digits,
                             entry_date=date.today(),
-                            subject=f"PYQ Q{item['q_num']} ({item['paper']})",
+                            subject=f"PYQ Q.{item['q_num']} ({item['paper']})",
                             text=item["solution"],
                         )
                         st.success("Saved to Formula Vault!")
