@@ -124,6 +124,30 @@ def get_initial_tracker():
     }
 
 
+def parse_answer_key(raw_text):
+    """Parses answer key lines/entries like '1: A', 'Q2 - 14.5', '3, B', or '4=C, 5=D' into {q_num: ans_str}."""
+    key_map = {}
+    if not raw_text:
+        return key_map
+    # Match patterns like Q1: A, 1: 12.4, 1 - B, 1) C, 1. D
+    for match in re.finditer(r"(?im)^\s*(?:Q|q)?\s*(\d{1,3})\s*[:=\-\)\.]\s*([^\s,;]+)", raw_text):
+        q_num = int(match.group(1))
+        ans_val = match.group(2).strip().rstrip(",;")
+        if ans_val:
+            key_map[q_num] = ans_val
+    return key_map
+
+
+def extract_text_from_key_file(uploaded_key_file):
+    ext = os.path.splitext(uploaded_key_file.name)[1].lower()
+    raw_bytes = uploaded_key_file.getvalue()
+    if ext == ".pdf":
+        doc = fitz.open(stream=raw_bytes, filetype="pdf")
+        pages_text = [page.get_text("text") for page in doc]
+        return "\n".join(pages_text)
+    return raw_bytes.decode("utf-8", errors="replace")
+
+
 def save_formula_entry_gh(token, repo, branch, day_num, entry_date, subject, text, uploaded_files=None):
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
     formula_folder = f"{REPO_PREFIX}/daily_formulas"
@@ -368,7 +392,10 @@ if nav_page == "📅 25-Day Daily Tracker":
 # SECTION 2: QUESTION PAPER + GEMINI SOLVER
 # ==========================================
 elif nav_page == "🤖 PYQ Paper & Gemini Solver":
-    st.subheader("Upload Question Paper Once & Resume Where You Left Off")
+    st.subheader("Upload Question Paper Once, Add Answer Key & Resume Where You Left Off")
+
+    if "last_uploaded_pdf_key" not in st.session_state:
+        st.session_state.last_uploaded_pdf_key = None
 
     with st.expander(
         "➕ Upload a New GATE Question Paper PDF (One-Time Setup)",
@@ -376,41 +403,49 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
     ):
         new_pdf = st.file_uploader("Upload GATE PYQ PDF", type=["pdf"], key="upload_gh_pdf")
         if new_pdf is not None:
-            safe_name = re.sub(r"[^a-zA-Z0-9._-]", "_", new_pdf.name)
-            gh_pdf_path = f"{REPO_PREFIX}/saved_papers/{safe_name}"
-            pdf_bytes = new_pdf.getvalue()
+            upload_token = f"{new_pdf.name}_{new_pdf.size}"
+            if upload_token != st.session_state.last_uploaded_pdf_key:
+                try:
+                    safe_name = re.sub(r"[^a-zA-Z0-9._-]", "_", new_pdf.name)
+                    gh_pdf_path = f"{REPO_PREFIX}/saved_papers/{safe_name}"
+                    pdf_bytes = new_pdf.getvalue()
 
-            _, existing_pdf_sha = gh_get_file(GITHUB_TOKEN, GITHUB_REPO, GITHUB_BRANCH, gh_pdf_path)
-            gh_put_file(
-                GITHUB_TOKEN,
-                GITHUB_REPO,
-                GITHUB_BRANCH,
-                gh_pdf_path,
-                pdf_bytes,
-                f"Upload question paper {safe_name}",
-                sha=existing_pdf_sha,
-            )
+                    _, existing_pdf_sha = gh_get_file(GITHUB_TOKEN, GITHUB_REPO, GITHUB_BRANCH, gh_pdf_path)
+                    gh_put_file(
+                        GITHUB_TOKEN,
+                        GITHUB_REPO,
+                        GITHUB_BRANCH,
+                        gh_pdf_path,
+                        pdf_bytes,
+                        f"Upload question paper {safe_name}",
+                        sha=existing_pdf_sha,
+                    )
 
-            doc = fitz.open(stream=pdf_bytes, filetype="pdf")
-            if safe_name not in paper_state["papers"]:
-                paper_state["papers"][safe_name] = {
-                    "gh_path": gh_pdf_path,
-                    "current_page": 1,
-                    "last_q_num": 1,
-                    "total_pages": len(doc),
-                }
-            paper_state["active_paper"] = safe_name
-            save_gh_json(
-                GITHUB_TOKEN,
-                GITHUB_REPO,
-                GITHUB_BRANCH,
-                PAPER_STATE_PATH,
-                paper_state,
-                paper_state_sha,
-                f"Set active paper to {safe_name}",
-            )
-            st.success(f"Uploaded '{safe_name}' ({len(doc)} pages).")
-            st.rerun()
+                    doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+                    if safe_name not in paper_state["papers"]:
+                        paper_state["papers"][safe_name] = {
+                            "gh_path": gh_pdf_path,
+                            "current_page": 1,
+                            "last_q_num": 1,
+                            "total_pages": len(doc),
+                            "answer_key_raw": "",
+                        }
+                    paper_state["active_paper"] = safe_name
+                    save_gh_json(
+                        GITHUB_TOKEN,
+                        GITHUB_REPO,
+                        GITHUB_BRANCH,
+                        PAPER_STATE_PATH,
+                        paper_state,
+                        paper_state_sha,
+                        f"Set active paper to {safe_name}",
+                    )
+                    st.session_state.last_uploaded_pdf_key = upload_token
+                    st.session_state[f"pdf_bytes_{safe_name}"] = pdf_bytes
+                    st.success(f"Uploaded '{safe_name}' ({len(doc)} pages) once.")
+                    st.rerun()
+                except Exception as e:
+                    st.error(f"Failed to upload PDF to GitHub: {e}")
 
     saved_papers = list(paper_state["papers"].keys())
     if not saved_papers:
@@ -438,7 +473,9 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
                 st.rerun()
 
         p_meta = paper_state["papers"][chosen_paper]
+        p_meta.setdefault("answer_key_raw", "")
         gh_pdf_path = p_meta.get("gh_path", f"{REPO_PREFIX}/saved_papers/{chosen_paper}")
+        parsed_key_map = parse_answer_key(p_meta.get("answer_key_raw", ""))
 
         with top_c2:
             solver_day = st.selectbox("Today's Day:", list(tracker_data.keys()), key="solver_day")
@@ -450,17 +487,51 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
         st.caption(
             f"**Resumed Position:** Page **{p_meta['current_page']}** of {p_meta['total_pages']} · "
             f"Next Question: **Q{p_meta['last_q_num']}** · "
+            f"Answer Key Entries: **{len(parsed_key_map)}** · "
             f"**{solver_day} Solved:** {today_solved} / {target_qs}"
         )
 
+        # Answer Key Editor / Uploader per Paper
+        with st.expander(f"🔑 Answer Key for {chosen_paper} ({len(parsed_key_map)} questions loaded)", expanded=False):
+            key_file = st.file_uploader(
+                "Upload Answer Key File (.txt or .pdf):",
+                type=["txt", "pdf"],
+                key=f"key_file_{chosen_paper}",
+            )
+            initial_key_text = p_meta.get("answer_key_raw", "")
+            if key_file is not None:
+                extracted_key = extract_text_from_key_file(key_file)
+                if extracted_key.strip():
+                    initial_key_text = extracted_key
+
+            key_text_input = st.text_area(
+                "Answer Key (e.g., `1: A`, `2: 14.2`, `3: C` — one per line):",
+                value=initial_key_text,
+                height=140,
+                key=f"key_text_{chosen_paper}",
+            )
+            if st.button("💾 Save Answer Key to GitHub", key=f"save_key_{chosen_paper}"):
+                p_meta["answer_key_raw"] = key_text_input
+                paper_state_sha = save_gh_json(
+                    GITHUB_TOKEN,
+                    GITHUB_REPO,
+                    GITHUB_BRANCH,
+                    PAPER_STATE_PATH,
+                    paper_state,
+                    paper_state_sha,
+                    f"Save answer key for {chosen_paper}",
+                )
+                st.success(f"Saved answer key ({len(parse_answer_key(key_text_input))} parsed answers)!")
+                st.rerun()
+
         cache_key = f"pdf_bytes_{chosen_paper}"
-        if cache_key not in st.session_state:
+        if cache_key not in st.session_state or st.session_state[cache_key] is None:
             pdf_bytes, _ = gh_get_file(GITHUB_TOKEN, GITHUB_REPO, GITHUB_BRANCH, gh_pdf_path)
             st.session_state[cache_key] = pdf_bytes
 
         pdf_bytes = st.session_state.get(cache_key)
         if not pdf_bytes:
-            st.error("Could not load saved PDF.")
+            st.error("Could not load saved PDF from GitHub.")
             st.stop()
 
         left_col, right_col = st.columns([1.15, 1])
@@ -518,15 +589,22 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
             st.image(page_img, caption=f"{chosen_paper} — Page {p_meta['current_page']}", use_container_width=True)
 
         with right_col:
-            st.markdown("#### ⚡ Ask Gemini (Logic + Formula + Answer)")
+            st.markdown("#### ⚡ Ask Gemini (Logic + Formula + Answer + Key Check)")
+            q_num_now = int(p_meta["last_q_num"])
+            official_ans = parsed_key_map.get(q_num_now)
+            if official_ans:
+                st.info(f"🔑 Saved Answer Key for **Q{q_num_now}**: **`{official_ans}`**")
+            else:
+                st.caption(f"No answer key entry found for Q{q_num_now} yet.")
+
             send_entire_page = st.checkbox(
-                f"Send Page {p_meta['current_page']} image to Gemini (focus on Q{p_meta['last_q_num']})",
+                f"Send Page {p_meta['current_page']} image to Gemini (focus on Q{q_num_now})",
                 value=True,
             )
             q_text_input = st.text_area(
                 "Or paste specific question text / follow-up prompt:",
                 height=110,
-                placeholder=f"Leave blank to solve Q{p_meta['last_q_num']} from the current page image, or paste the exact question text here...",
+                placeholder=f"Leave blank to solve Q{q_num_now} from the current page image, or paste the exact question text here...",
             )
 
             if st.button("🚀 Get Logic, Formula & Answer (and Advance Q#)", type="primary"):
@@ -535,17 +613,23 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
                 elif not send_entire_page and not q_text_input.strip():
                     st.warning("Check 'Send Page image' or paste question text first.")
                 else:
-                    q_num_now = p_meta["last_q_num"]
+                    key_instruction = (
+                        f"\n### 4. Answer Key Verification\nOfficial Answer Key for Q{q_num_now}: `{official_ans}`. "
+                        "Compare your final answer against this key and state clearly whether it MATCHES or DIFFERS (and explain why if it differs)."
+                        if official_ans
+                        else "\n### 4. Answer Key Verification\nNo official key answer was provided for this question number."
+                    )
                     system_instruction = (
-                        "You are an expert GATE exam tutor. Give a clear, accurate breakdown with three exact sections:\n"
+                        "You are an expert GATE exam tutor. Give a clear, accurate breakdown with these sections:\n"
                         "### 1. Logic\nStep-by-step physical/conceptual reasoning and given values.\n"
                         "### 2. Formula\nExact equations needed with variable definitions and units.\n"
                         "### 3. Answer\nFinal option letter or exact numerical answer with units."
+                        + key_instruction
                     )
                     prompt_text = (
                         q_text_input.strip()
                         if q_text_input.strip()
-                        else f"Solve Question {q_num_now} shown on this question paper page. Provide Logic, Formula, and Answer."
+                        else f"Solve Question {q_num_now} shown on this question paper page. Provide Logic, Formula, Answer, and Answer Key Verification."
                     )
                     contents = [prompt_text]
                     if send_entire_page:
@@ -595,6 +679,7 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
                                 "paper": chosen_paper,
                                 "page": p_meta["current_page"],
                                 "q_num": q_num_now,
+                                "official_key": official_ans or "",
                                 "prompt": prompt_text,
                                 "solution": answer_md,
                             },
@@ -615,8 +700,9 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
             st.divider()
             st.markdown("#### 🧾 Recent Solved Questions")
             for idx, item in enumerate(pyq_logs[:10]):
+                key_badge = f" · Key: `{item['official_key']}`" if item.get("official_key") else ""
                 with st.expander(
-                    f"{item['day']} · Q{item['q_num']} (Page {item['page']}) — {item['paper']}",
+                    f"{item['day']} · Q{item['q_num']} (Page {item['page']}){key_badge} — {item['paper']}",
                     expanded=(idx == 0),
                 ):
                     st.markdown(item["solution"])
