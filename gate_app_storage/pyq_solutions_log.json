@@ -1,5 +1,15 @@
 [
     {
+        "timestamp": "2026-12-03 10:17",
+        "day": "Day 1",
+        "paper": "BT.pdf",
+        "page": 17,
+        "q_num": 25,
+        "official_key": "C (MCQ, BT, 1M)",
+        "prompt": "Solve ONLY Question 25 from Page 17 concisely.",
+        "solution": "### 1. Logic\n- Light reactions of photosynthesis take place in the thylakoid membrane.\n- Water is oxidized (photolysis), releasing oxygen ($\\text{O}_2$).\n- Electrons transport generates ATP and reduces $\\text{NADP}^+$ to $\\text{NADPH}$.\n\n### 2. Formula\n- Overall light reaction products: $\\text{O}_2$, $\\text{NADPH}$, and $\\text{ATP}$.\n\n### 3. Answer\n- (C) $\\text{O}_2/\\text{NADPH}/\\text{ATP}$\n\n### 4. Key Check\n- MATCH"
+    },
+    {
         "timestamp": "2026-12-03 10:16",
         "day": "Day 1",
         "paper": "BT.pdf",
