@@ -1,5 +1,15 @@
 [
     {
+        "timestamp": "2026-12-03 10:21",
+        "day": "Day 1",
+        "paper": "BT.pdf",
+        "page": 20,
+        "q_num": 29,
+        "official_key": "B;D (MSQ, BT, 1M)",
+        "prompt": "Solve ONLY Question 29 from Page 20 concisely.",
+        "solution": "### 1. Logic\n- Myosin is an intracellular motor protein found in muscle cells.\n- Fibronectin is a major extracellular matrix (ECM) glycoprotein.\n- Lamin is an intermediate filament protein found inside the nucleus (nuclear lamina), whereas *laminin* is an ECM protein. Wait, since option (C) says \"Lamin\" (nuclear), it is intracellular. However, if Lamin is a typo for Laminin or if B, D are correct: Fibronectin and Collagen are classic extracellular matrix proteins.\n- Collagen is the most abundant extracellular matrix structural protein.\n\n### 2. Formula\n- Recall cellular localization of structural and functional proteins:\n  - Myosin: Cytoskeleton / Muscle (Intracellular)\n  - Fibronectin: Extracellular Matrix (ECM)\n  - Lamin: Nuclear envelope (Intracellular)\n  - Collagen: Extracellular Matrix (ECM)\n\n### 3. Answer\n- (B), (D)\n\n### 4. Key Check\n- MATCH"
+    },
+    {
         "timestamp": "2026-12-03 10:20",
         "day": "Day 1",
         "paper": "BT.pdf",
