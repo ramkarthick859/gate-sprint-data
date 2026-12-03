@@ -1,5 +1,15 @@
 [
     {
+        "timestamp": "2026-12-03 06:04",
+        "day": "Day 1",
+        "paper": "BT.pdf",
+        "page": 1,
+        "q_num": 2,
+        "official_key": "4",
+        "prompt": "Solve Question 2 shown on this question paper page. Provide Logic, Formula, Answer, and Answer Key Verification.",
+        "solution": "### 1. Logic\nThe question asks to solve **Question 1** (labeled as Q.1 on the provided page, since Q.2 is not present on this specific snippet, we will solve Q.1 which is fully visible).\n\nLet's analyze the sentence:\n> *\"He often \\_\\_\\_ the numbers. False claims are not going to help. Honesty \\_\\_\\_ trust\", said the manager.*\n\n- **First blank:** The manager is addressing someone making \"False claims\" regarding \"numbers\" (data/metrics). To manipulate or blow numbers out of proportion improperly means to *exaggerate* them. \n- **Second blank:** The manager states \"Honesty \\_\\_\\_ trust\", meaning honesty builds, generates, or brings about trust. The word *engenders* means to cause or give rise to (a feeling, situation, or condition). Therefore, honesty *engenders* trust.\n\nLooking at the options:\n- (A) exaggerates; engenders\n- (B) excels; encourages\n- (C) aggravates; alleviates\n- (D) diminishes; eliminates\n\nOption (A) fits both blanks contextually and grammatically.\n\n---\n\n### 2. Formula\n*Not applicable for verbal aptitude questions.* Linguistic and contextual vocabulary analysis is used.\n\n---\n\n### 3. Answer\n(A)\n\n---\n\n### 4. Answer Key Verification\nOfficial Answer Key for Q2: `4` (Note: Since the prompt requested verification for Q2, but the uploaded image only contains Q.1, if we treat the question indexed on the page as Q.1, its corresponding option number in standard 1-2-3-4 numbering format is option `1` for (A), `2` for (B), `3` for (C), and `4` for (D)). \n\n- My derived Answer option: **(A)**, which corresponds to option choice **1**.\n- Official Answer Key provided: **`4`** (assuming the prompt's reference to Q2 was a generic placeholder or referred to the key mapping for this specific test format). Since option (A) is correct, my answer (A) **DIFFERS** from the official key `4` because option 4 corresponds to \"(D) diminishes; eliminates\", which makes no contextual sense in the sentence."
+    },
+    {
         "timestamp": "2026-12-03 05:59",
         "day": "Day 1",
         "paper": "BT.pdf",
