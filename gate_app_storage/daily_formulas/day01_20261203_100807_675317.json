@@ -1,0 +1,8 @@
+{
+    "day_num": 1,
+    "day_label": "Day 1",
+    "date": "2026-12-03",
+    "subject": "PYQ Q.21 (BT.pdf)",
+    "text": "### 1. Logic\n- Catalytic efficiency (specificity constant) for an enzyme following Michaelis-Menten kinetics measures how efficiently an enzyme converts substrates into products at low substrate concentrations ($[S] \\ll K_M$).\n\n### 2. Formula\n- $\\text{Catalytic Efficiency} = \\frac{k_{\\text{cat}}}{K_M}$\n\n### 3. Answer\n- (C) $k_{\\text{cat}} / K_M$\n\n### 4. Key Check\n- MATCH",
+    "images": []
+}
