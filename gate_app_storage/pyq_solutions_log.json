@@ -4,6 +4,16 @@
         "day": "Day 1",
         "paper": "BT.pdf",
         "page": 21,
+        "q_num": 32,
+        "official_key": "20 to 20 (NAT, BT, 1M)",
+        "prompt": "Solve ONLY Question 32 from Page 21 concisely.",
+        "solution": "### 1. Logic\n* Calculate the turnover number ($k_{cat}$) of the enzyme using the maximum velocity ($V_{max}$) and total enzyme concentration ($[E]_T$).\n* Convert units to be consistent: $V_{\\max} = 1800\\text{ }\\mu\\text{mol L}^{-1}\\text{ min}^{-1} = \\frac{1800}{60}\\text{ }\\mu\\text{mol L}^{-1}\\text{ s}^{-1} = 30\\text{ }\\mu\\text{mol L}^{-1}\\text{ s}^{-1} = 30 \\times 10^{-6}\\text{ mol L}^{-1}\\text{ s}^{-1}$.\n* Total enzyme concentration $[E]_T = 1.5\\text{ }\\mu\\text{M} = 1.5 \\times 10^{-6}\\text{ mol L}^{-1}$.\n\n### 2. Formula\n* $k_{cat} = \\frac{V_{\\max}}{[E]_T}$\n\n### 3. Answer\n* $k_{cat} = \\frac{30 \\times 10^{-6}\\text{ mol L}^{-1}\\text{ s}^{-1}}{1.5 \\times 10^{-6}\\text{ mol L}^{-1}} = 20\\text{ s}^{-1}$\n\n### 4. Key Check\n* MATCH"
+    },
+    {
+        "timestamp": "2026-12-03 10:24",
+        "day": "Day 1",
+        "paper": "BT.pdf",
+        "page": 21,
         "q_num": 31,
         "official_key": "0.505 to 0.505 (NAT, BT, 1M)",
         "prompt": "Solve ONLY Question 31 from Page 21 concisely.",
