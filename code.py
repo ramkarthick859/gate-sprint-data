@@ -283,16 +283,6 @@ def extract_text_from_key_file(uploaded_key_file) -> str:
     return raw_bytes.decode("utf-8", errors="replace")
 
 
-def extract_page_text(pdf_bytes: bytes, page_num: int) -> str:
-    try:
-        doc = fitz.open(stream=pdf_bytes, filetype="pdf")
-        if 1 <= int(page_num) <= len(doc):
-            return (doc[int(page_num) - 1].get_text("text") or "").strip()
-    except Exception:
-        pass
-    return ""
-
-
 def find_page_for_question(pdf_bytes: bytes, q_num: int, fallback_page: int, total_pages: int) -> int:
     try:
         doc = fitz.open(stream=pdf_bytes, filetype="pdf")
@@ -895,16 +885,12 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
             else:
                 st.caption(f"No answer key entry found for Q.{q_num_now}.")
 
-            extracted_pg_text = extract_page_text(pdf_bytes, curr_page_now)
-            if extracted_pg_text:
-                st.caption(f"📄 Auto-extracted text ready from Page {curr_page_now} ({len(extracted_pg_text)} chars).")
-            else:
-                st.caption(f"🖼️ No embedded text on Page {curr_page_now}; app will automatically send the page image.")
+            st.caption(f"🖼️ Solving directly from PDF Page {curr_page_now} image for **Q.{q_num_now}**.")
 
             q_text_input = st.text_area(
                 "Optional extra note / pasted question:",
                 height=85,
-                placeholder=f"Leave blank — app automatically grabs Q.{q_num_now} from Page {curr_page_now}...",
+                placeholder=f"Leave blank — app solves Q.{q_num_now} from Page {curr_page_now}...",
                 key="txt_q_prompt",
             )
 
@@ -956,25 +942,17 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
                         else "No official key provided."
                     )
                     system_instruction = (
-                        "Concise GATE tutor. Use short bullets under:\n"
+                        f"Concise GATE tutor. Look at the PDF page image and solve ONLY Question {q_num_now} "
+                        "(ignore other questions on the same page). Use short bullets under:\n"
                         "### 1. Logic\n### 2. Formula\n### 3. Answer\n### 4. Key Check\n"
                         + key_line
                     )
                     base_instruction = (
                         q_text_input.strip()
                         if q_text_input.strip()
-                        else f"Solve Question {q_num_now} concisely."
+                        else f"Solve ONLY Question {q_num_now} from Page {curr_page_now} concisely."
                     )
-                    if extracted_pg_text:
-                        prompt_text = (
-                            f"{base_instruction}\n\n"
-                            f"--- Page {curr_page_now} Text ---\n"
-                            f"{extracted_pg_text[:8000]}"
-                        )
-                        contents = [prompt_text]
-                    else:
-                        prompt_text = base_instruction
-                        contents = [prompt_text, gemini_page_img]
+                    contents = [base_instruction, gemini_page_img]
 
                     try:
                         with st.spinner(f"Gemini is solving Q.{q_num_now}..."):
