@@ -1,10 +1,10 @@
 {
     "Day 1": {
-        "date": "2026-12-02",
+        "date": "2026-12-03",
         "gate_pyq": true,
         "gate_revision": false,
-        "workout": false,
-        "steps_diet": false,
+        "workout": true,
+        "steps_diet": true,
         "pyq_solved_count": 31,
         "notes": ""
     },
