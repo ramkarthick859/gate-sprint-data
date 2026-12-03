@@ -3,6 +3,16 @@
         "timestamp": "2026-12-03 10:15",
         "day": "Day 1",
         "paper": "BT.pdf",
+        "page": 16,
+        "q_num": 23,
+        "official_key": "C (MCQ, BT, 1M)",
+        "prompt": "Solve ONLY Question 23 from Page 16 concisely.",
+        "solution": "### 1. Logic\n- **P. Amylose:** Linear polymer of D-glucose units with $\\alpha(1\\rightarrow 4)$ linkages (Matches 2).\n- **Q. Sucrose:** Disaccharide of glucose and fructose with $\\alpha1\\rightarrow\\beta2$ glycosidic bond between C1 of glucose and C2 of fructose (Matches 3).\n- **R. Amylopectin:** Branched polymer with $\\alpha(1\\rightarrow 4)$ main chains and $\\alpha(1\\rightarrow 6)$ branch points (Matches 4).\n- **S. Cellulose:** Linear polymer of $\\beta$-D-glucose with $\\beta(1\\rightarrow 4)$ linkages (Matches 1).\n- Combination: P-2, Q-3, R-4, S-1.\n\n### 2. Formula\n- Recall the standard glycosidic bonds for structural and storage carbohydrates in biochemistry.\n\n### 3. Answer\n- **(C) P-2; Q-3; R-4; S-1**\n\n### 4. Key Check\n- MATCH"
+    },
+    {
+        "timestamp": "2026-12-03 10:15",
+        "day": "Day 1",
+        "paper": "BT.pdf",
         "page": 15,
         "q_num": 22,
         "official_key": "B (MCQ, BT, 1M)",
