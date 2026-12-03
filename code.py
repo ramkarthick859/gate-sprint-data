@@ -21,6 +21,22 @@ TRACKER_PATH = f"{REPO_PREFIX}/tracker_data.json"
 PAPER_STATE_PATH = f"{REPO_PREFIX}/pyq_paper_state.json"
 PYQ_LOG_PATH = f"{REPO_PREFIX}/pyq_solutions_log.json"
 
+PROTEIN_CATALOG = [
+    "Chicken Breast",
+    "Chicken Thigh (Skinless)",
+    "Whole Eggs & Egg Whites",
+    "Prawns / Shrimp",
+    "Fish (Rohu / Tilapia / Tuna)",
+    "Paneer (Low-Fat / Regular)",
+    "Tofu (Firm)",
+    "Soya Chunks (Granules / Whole)",
+    "Greek Yogurt / Hung Curd",
+    "Moong Sprouts / Lentils",
+    "Chickpeas (Chole) / Rajma",
+    "Edamame / Quinoa",
+    "Custom (Type your own)",
+]
+
 
 def read_secret(key, default=""):
     try:
@@ -226,7 +242,11 @@ with st.sidebar:
     )
 
     st.divider()
-    model_name = st.selectbox("Gemini Model", ["gemini-2.5-flash", "gemini-2.5-pro"], index=0)
+    model_name = st.selectbox(
+        "Gemini Model",
+        ["gemini-3.5-flash-lite", "gemini-3.5-flash"],
+        index=0,
+    )
 
     gemini_ready = bool(GEMINI_API_KEY)
     github_ready = bool(GITHUB_TOKEN and GITHUB_REPO)
@@ -716,7 +736,7 @@ elif nav_page == "📐 Formula Vault & PDF":
 # SECTION 4: WEIGHT-LOSS COOKING STUDIO
 # ==========================================
 elif nav_page == "🍳 Weight-Loss Cooking Studio":
-    st.subheader("🍳 Weight-Loss High-Protein Meal Generator (Scaled to Your Grams)")
+    st.subheader("🍳 High-Protein Weight-Loss Meal Generator (Scaled to Your Grams)")
 
     if "cook_dishes" not in st.session_state:
         st.session_state.cook_dishes = []
@@ -730,11 +750,12 @@ elif nav_page == "🍳 Weight-Loss Cooking Studio":
         st.session_state.selected_dish_name = ""
 
     with st.container(border=True):
-        c1, c2, c3 = st.columns([2, 1, 2])
+        c1, c2 = st.columns([2, 1])
         with c1:
-            raw_source = st.text_input(
-                "Raw Protein / Food Source:",
-                placeholder="e.g., Chicken breast, Prawns, Eggs, Paneer, Soya chunks",
+            selected_protein_preset = st.selectbox(
+                "Pick a High-Protein Source:",
+                PROTEIN_CATALOG,
+                index=0,
             )
         with c2:
             raw_grams = st.number_input(
@@ -744,29 +765,51 @@ elif nav_page == "🍳 Weight-Loss Cooking Studio":
                 value=250,
                 step=10,
             )
-        with c3:
-            style_pref = st.text_input(
-                "Flavor / Appliance Preference (Optional):",
-                placeholder="e.g., South Indian pepper roast, Pan-seared, Air fryer, Soup",
+
+        custom_source = ""
+        if selected_protein_preset == "Custom (Type your own)":
+            custom_source = st.text_input(
+                "Enter Custom Protein / Food Source:",
+                placeholder="e.g., Chicken breast, Prawns, Eggs, Paneer, Soya chunks",
             )
 
-        if st.button("🥗 Generate Weight-Loss Dish Options", type="primary"):
+        c3, c4 = st.columns([2, 1])
+        with c3:
+            style_pref = st.text_input(
+                "Cuisine / Cooking Style Preference (Optional):",
+                placeholder="e.g., South Indian pepper roast, Pan-seared, Air fryer, High-protein bowl",
+            )
+        with c4:
+            num_options = st.selectbox("Number of High-Protein Options:", [6, 8, 10], index=1)
+
+        effective_source = (
+            custom_source.strip()
+            if selected_protein_preset == "Custom (Type your own)"
+            else selected_protein_preset
+        )
+
+        if st.button("🥗 Generate High-Protein Weight-Loss Options", type="primary"):
             if not GEMINI_API_KEY:
                 st.error("GEMINI_API_KEY is missing in secrets.")
-            elif not raw_source.strip():
-                st.warning("Enter a protein or raw food source first (e.g., Chicken).")
+            elif not effective_source:
+                st.warning("Select or type a high-protein food source first (e.g., Chicken Breast).")
             else:
                 dish_prompt = (
-                    f"Suggest 6 distinct, high-protein, low-calorie weight-loss dishes using {raw_grams}g of {raw_source.strip()}. "
-                    f"{f'Cooking preference: {style_pref.strip()}. ' if style_pref.strip() else ''}"
-                    "Offer variety across cooking styles (e.g., dry spice roast, stir-fry, soup/broth, grilled/pan-seared, salad bowl, curry with minimal oil). "
+                    f"Suggest {num_options} distinct, genuinely high-protein, calorie-controlled weight-loss dishes "
+                    f"built around {raw_grams}g of {effective_source}. "
+                    f"{f'Cooking/cuisine preference: {style_pref.strip()}. ' if style_pref.strip() else ''}"
+                    "Prioritize high protein-to-calorie ratio and lean/low-oil preparation methods (e.g., dry spice roast, "
+                    "tawa/pan-seared, air-fried, high-protein stir-fry with veggies, protein soup/broth, grilled skewers, "
+                    "high-protein salad/grain bowl, or lean curry). Include protein boosters where helpful (such as egg whites, "
+                    "Greek yogurt/curd marinade, lentils/sprouts, or tofu/paneer) so every option delivers strong protein.\n"
                     "Return ONLY a valid JSON array of objects, where each object has exact keys: "
-                    '"name" (short dish title), "style" (cooking method/flavor profile), '
-                    '"calories" (estimated total kcal for this batch), "protein" (estimated total protein in grams), '
+                    '"name" (dish title), "style" (cooking method/flavor profile), '
+                    '"calories" (estimated total kcal, e.g., "340 kcal"), '
+                    '"protein" (estimated total protein in grams, e.g., "58g protein"), '
                     'and "summary" (1-sentence description).'
                 )
                 try:
-                    with st.spinner(f"Finding weight-loss dishes for {raw_grams}g {raw_source.strip()}..."):
+                    with st.spinner(f"Generating {num_options} high-protein dishes for {raw_grams}g {effective_source}..."):
                         client = genai.Client(api_key=GEMINI_API_KEY)
                         resp = client.models.generate_content(
                             model=model_name,
@@ -777,7 +820,7 @@ elif nav_page == "🍳 Weight-Loss Cooking Studio":
                         )
                         dishes_list = json.loads(resp.text)
                         st.session_state.cook_dishes = dishes_list
-                        st.session_state.cook_ingredient = raw_source.strip()
+                        st.session_state.cook_ingredient = effective_source
                         st.session_state.cook_grams = int(raw_grams)
                         st.session_state.cook_recipe_md = ""
                 except Exception as e:
@@ -786,7 +829,7 @@ elif nav_page == "🍳 Weight-Loss Cooking Studio":
     # Step 2: Display dish cards & let user pick one for exact quantities + step-by-step recipe
     if st.session_state.cook_dishes:
         st.markdown(
-            f"### 🍽️ Weight-Loss Varieties for **{st.session_state.cook_grams}g {st.session_state.cook_ingredient}**"
+            f"### 🍽️ High-Protein Weight-Loss Options for **{st.session_state.cook_grams}g {st.session_state.cook_ingredient}**"
         )
 
         cols = st.columns(2)
@@ -795,7 +838,7 @@ elif nav_page == "🍳 Weight-Loss Cooking Studio":
                 with st.container(border=True):
                     st.markdown(f"**{idx + 1}. {dish.get('name', 'Dish')}**")
                     st.caption(
-                        f"Style: {dish.get('style', '-')} · 🔥 {dish.get('calories', '-')} · 💪 {dish.get('protein', '-')}"
+                        f"Style: {dish.get('style', '-')} · 💪 {dish.get('protein', '-')} · 🔥 {dish.get('calories', '-')}"
                     )
                     st.write(dish.get("summary", ""))
 
@@ -808,15 +851,15 @@ elif nav_page == "🍳 Weight-Loss Cooking Studio":
                 st.error("GEMINI_API_KEY is missing in secrets.")
             else:
                 recipe_prompt = (
-                    f"Give a complete, practical weight-loss recipe for '{chosen_dish}' scaled specifically to "
+                    f"Give a complete, practical high-protein weight-loss recipe for '{chosen_dish}' scaled specifically to "
                     f"**{st.session_state.cook_grams}g of {st.session_state.cook_ingredient}**.\n\n"
                     "Structure your response into these exact sections:\n"
                     "### 1. Exact Ingredients & Quantities\n"
-                    f"- Start with **{st.session_state.cook_grams}g {st.session_state.cook_ingredient}** and list every spice, aromatic, vegetable, and oil/liquid with exact gram, teaspoon, tablespoon, or ml measurements scaled for {st.session_state.cook_grams}g (keep oil minimal for fat loss).\n"
+                    f"- Start with **{st.session_state.cook_grams}g {st.session_state.cook_ingredient}** and list every spice, aromatic, vegetable, protein booster, and oil/liquid with exact gram, teaspoon, tablespoon, or ml measurements scaled for {st.session_state.cook_grams}g (keep oil minimal for fat loss).\n"
                     "### 2. Step-by-Step Cooking Procedure\n"
                     "- Clear numbered steps from prep/marination to exact pan heat levels, cooking times, and doneness cues.\n"
                     "### 3. Macro & Calorie Breakdown\n"
-                    "- Total calories, protein, carbs, and fats for the entire batch, plus portioning tip."
+                    "- Total protein (g), calories (kcal), carbs (g), and fats (g) for the entire batch, plus portioning tip."
                 )
                 try:
                     with st.spinner(f"Scaling recipe for {st.session_state.cook_grams}g {st.session_state.cook_ingredient}..."):
