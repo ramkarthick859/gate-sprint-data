@@ -1,5 +1,15 @@
 [
     {
+        "timestamp": "2026-12-03 10:26",
+        "day": "Day 1",
+        "paper": "BT.pdf",
+        "page": 21,
+        "q_num": 33,
+        "official_key": "40000 to 40000 (NAT, BT, 1M)",
+        "prompt": "Solve ONLY Question 33 from Page 21 concisely.",
+        "solution": "### 1. Logic\n- Viable cell count per mL = $\\frac{\\text{Number of colonies} \\times \\text{Dilution factor}}{\\text{Volume plated (in mL)}}$\n- Volume plated = $50\\ \\mu\\text{L} = 0.05\\ \\text{mL}$\n- Dilution factor = $100$\n- Number of colonies = $20$\n\n### 2. Formula\n- $\\text{CFU mL}^{-1} = \\frac{20 \\times 100}{0.05}$\n\n### 3. Answer\n- $40000$\n\n### 4. Key Check\n- MATCH"
+    },
+    {
         "timestamp": "2026-12-03 10:24",
         "day": "Day 1",
         "paper": "BT.pdf",
