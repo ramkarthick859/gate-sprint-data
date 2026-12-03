@@ -1,5 +1,15 @@
 [
     {
+        "timestamp": "2026-12-03 09:38",
+        "day": "Day 1",
+        "paper": "BT.pdf",
+        "page": 10,
+        "q_num": 12,
+        "official_key": "C (MCQ, BT, 1M)",
+        "prompt": "Solve Question 12 shown on this question paper page. Provide Logic, Formula, Answer, and Answer Key Verification.",
+        "solution": "Based on the question paper provided, here is the detailed solution for **Question 12**:\n\n### 1. Logic\nTo find the eigenvalues of the given $2 \\times 2$ matrix $A$, we need to solve the characteristic equation:\n$$\\det(A - \\lambda I) = 0$$\n\nGiven matrix:\n$$A = \\begin{bmatrix} 3 & 4 \\\\ 4 & -3 \\end{bmatrix}$$\n\nLet's compute the trace ($\\text{Tr}(A)$) and determinant ($\\det(A)$) of the matrix:\n- $\\text{Tr}(A) = 3 + (-3) = 0$\n- $\\det(A) = (3)(-3) - (4)(4) = -9 - 16 = -25$\n\nThe characteristic equation for a $2 \\times 2$ matrix is:\n$$\\lambda^2 - (\\text{Tr}(A))\\lambda + \\det(A) = 0$$\n$$\\lambda^2 - (0)\\lambda - 25 = 0$$\n$$\\lambda^2 - 25 = 0$$\n$$\\lambda^2 = 25 \\implies \\lambda = \\pm 5$$\n\nThe eigenvalues are $5$ and $-5$. Looking at the given options, $5$ is listed under option (C).\n\n---\n\n### 2. Formula\n- **Characteristic Equation:** $\\det(A - \\lambda I) = 0$\n- **For a $2 \\times 2$ matrix:** $\\lambda^2 - (\\text{trace}(A))\\lambda + \\det(A) = 0$\n  - Where $\\text{trace}(A) = a_{11} + a_{22}$\n  - $\\det(A) = a_{11}a_{22} - a_{12}a_{21}$\n\n---\n\n### 3. Answer\n**(C) 5**\n\n---\n\n### 4. Answer Key Verification\n- **Official GATE Key for Q.12:** `C (MCQ, BT, 1M)`\n- **Our Result:** Option (C) matches the derived eigenvalue of $5$.\n- **Status:** MATCHES"
+    },
+    {
         "timestamp": "2026-12-03 09:36",
         "day": "Day 1",
         "paper": "BT.pdf",
