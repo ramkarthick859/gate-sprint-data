@@ -1,5 +1,15 @@
 [
     {
+        "timestamp": "2026-12-03 10:24",
+        "day": "Day 1",
+        "paper": "BT.pdf",
+        "page": 21,
+        "q_num": 31,
+        "official_key": "0.505 to 0.505 (NAT, BT, 1M)",
+        "prompt": "Solve ONLY Question 31 from Page 21 concisely.",
+        "solution": "### 1. Logic\n* The series is an arithmetic progression: $0.01, 0.02, 0.03, \\dots, 1.00$ with common difference $d = 0.01$.\n* First term $a_1 = 0.01$, last term $a_n = 1.00$.\n* Number of terms $n = \\frac{1.00}{0.01} = 100$.\n* Mean = $\\frac{\\text{Sum of terms}}{n} = \\frac{a_1 + a_n}{2}$ for an arithmetic sequence starting from the first term.\n\n### 2. Formula\n$$\\text{Mean} = \\frac{0.01 + 1.00}{2}$$\n\n### 3. Answer\n* $\\text{Mean} = \\frac{1.01}{2} = 0.505$\n\n### 4. Key Check\n* Calculated: $0.505$\n* Official key: $0.505$ to $0.505$\n* **MATCH**"
+    },
+    {
         "timestamp": "2026-12-03 10:23",
         "day": "Day 1",
         "paper": "BT.pdf",
