@@ -125,11 +125,10 @@ def get_initial_tracker():
 
 
 def parse_answer_key(raw_text):
-    """Parses answer key lines/entries like '1: A', 'Q2 - 14.5', '3, B', or '4=C, 5=D' into {q_num: ans_str}."""
+    """Parses answer key entries like '1: A', 'Q2 - 14.5', '3, B' into {q_num: ans_str}."""
     key_map = {}
     if not raw_text:
         return key_map
-    # Match patterns like Q1: A, 1: 12.4, 1 - B, 1) C, 1. D
     for match in re.finditer(r"(?im)^\s*(?:Q|q)?\s*(\d{1,3})\s*[:=\-\)\.]\s*([^\s,;]+)", raw_text):
         q_num = int(match.group(1))
         ans_val = match.group(2).strip().rstrip(",;")
@@ -392,60 +391,134 @@ if nav_page == "📅 25-Day Daily Tracker":
 # SECTION 2: QUESTION PAPER + GEMINI SOLVER
 # ==========================================
 elif nav_page == "🤖 PYQ Paper & Gemini Solver":
-    st.subheader("Upload Question Paper Once, Add Answer Key & Resume Where You Left Off")
+    st.subheader("Upload Question Paper & Answer Key Once, Then Resume Where You Left Off")
 
     if "last_uploaded_pdf_key" not in st.session_state:
         st.session_state.last_uploaded_pdf_key = None
+    if "last_uploaded_key_token" not in st.session_state:
+        st.session_state.last_uploaded_key_token = None
 
-    with st.expander(
-        "➕ Upload a New GATE Question Paper PDF (One-Time Setup)",
-        expanded=(paper_state["active_paper"] is None),
-    ):
-        new_pdf = st.file_uploader("Upload GATE PYQ PDF", type=["pdf"], key="upload_gh_pdf")
-        if new_pdf is not None:
-            upload_token = f"{new_pdf.name}_{new_pdf.size}"
-            if upload_token != st.session_state.last_uploaded_pdf_key:
-                try:
-                    safe_name = re.sub(r"[^a-zA-Z0-9._-]", "_", new_pdf.name)
-                    gh_pdf_path = f"{REPO_PREFIX}/saved_papers/{safe_name}"
-                    pdf_bytes = new_pdf.getvalue()
+    saved_papers = list(paper_state["papers"].keys())
+    default_idx = (
+        saved_papers.index(paper_state["active_paper"])
+        if paper_state.get("active_paper") in saved_papers
+        else 0
+    )
 
-                    _, existing_pdf_sha = gh_get_file(GITHUB_TOKEN, GITHUB_REPO, GITHUB_BRANCH, gh_pdf_path)
-                    gh_put_file(
-                        GITHUB_TOKEN,
-                        GITHUB_REPO,
-                        GITHUB_BRANCH,
-                        gh_pdf_path,
-                        pdf_bytes,
-                        f"Upload question paper {safe_name}",
-                        sha=existing_pdf_sha,
+    # TWO SEPARATE UPLOAD SECTIONS: 1) Question Paper PDF, 2) Answer Key File
+    up_col1, up_col2 = st.columns(2)
+
+    with up_col1:
+        with st.container(border=True):
+            st.markdown("### 1️⃣ Upload Question Paper (PDF)")
+            new_pdf = st.file_uploader("Choose Question Paper PDF", type=["pdf"], key="upload_gh_pdf")
+            if new_pdf is not None:
+                upload_token = f"{new_pdf.name}_{new_pdf.size}"
+                if upload_token != st.session_state.last_uploaded_pdf_key:
+                    try:
+                        safe_name = re.sub(r"[^a-zA-Z0-9._-]", "_", new_pdf.name)
+                        gh_pdf_path = f"{REPO_PREFIX}/saved_papers/{safe_name}"
+                        pdf_bytes = new_pdf.getvalue()
+
+                        _, existing_pdf_sha = gh_get_file(GITHUB_TOKEN, GITHUB_REPO, GITHUB_BRANCH, gh_pdf_path)
+                        gh_put_file(
+                            GITHUB_TOKEN,
+                            GITHUB_REPO,
+                            GITHUB_BRANCH,
+                            gh_pdf_path,
+                            pdf_bytes,
+                            f"Upload question paper {safe_name}",
+                            sha=existing_pdf_sha,
+                        )
+
+                        doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+                        if safe_name not in paper_state["papers"]:
+                            paper_state["papers"][safe_name] = {
+                                "gh_path": gh_pdf_path,
+                                "current_page": 1,
+                                "last_q_num": 1,
+                                "total_pages": len(doc),
+                                "answer_key_raw": "",
+                            }
+                        paper_state["active_paper"] = safe_name
+                        save_gh_json(
+                            GITHUB_TOKEN,
+                            GITHUB_REPO,
+                            GITHUB_BRANCH,
+                            PAPER_STATE_PATH,
+                            paper_state,
+                            paper_state_sha,
+                            f"Set active paper to {safe_name}",
+                        )
+                        st.session_state.last_uploaded_pdf_key = upload_token
+                        st.session_state[f"pdf_bytes_{safe_name}"] = pdf_bytes
+                        st.success(f"Uploaded question paper '{safe_name}' ({len(doc)} pages).")
+                        st.rerun()
+                    except Exception as e:
+                        st.error(f"Failed to upload question paper: {e}")
+
+    with up_col2:
+        with st.container(border=True):
+            st.markdown("### 2️⃣ Upload Answer Key (.txt or .pdf)")
+            if not saved_papers:
+                st.info("Upload a question paper on the left first so the answer key attaches to it.")
+            else:
+                target_paper_for_key = st.selectbox(
+                    "Attach Answer Key To Paper:",
+                    saved_papers,
+                    index=default_idx,
+                    key="target_key_paper_select",
+                )
+                key_file = st.file_uploader(
+                    "Choose Answer Key File (.txt or .pdf)",
+                    type=["txt", "pdf"],
+                    key="upload_answer_key_file",
+                )
+                if key_file is not None:
+                    key_token = f"{target_paper_for_key}_{key_file.name}_{key_file.size}"
+                    if key_token != st.session_state.last_uploaded_key_token:
+                        try:
+                            extracted_key = extract_text_from_key_file(key_file)
+                            parsed_preview = parse_answer_key(extracted_key)
+                            paper_state["papers"][target_paper_for_key]["answer_key_raw"] = extracted_key
+                            save_gh_json(
+                                GITHUB_TOKEN,
+                                GITHUB_REPO,
+                                GITHUB_BRANCH,
+                                PAPER_STATE_PATH,
+                                paper_state,
+                                paper_state_sha,
+                                f"Save answer key for {target_paper_for_key}",
+                            )
+                            st.session_state.last_uploaded_key_token = key_token
+                            st.success(
+                                f"Saved answer key for '{target_paper_for_key}' ({len(parsed_preview)} answers parsed)."
+                            )
+                            st.rerun()
+                        except Exception as e:
+                            st.error(f"Failed to save answer key: {e}")
+
+                existing_key_text = paper_state["papers"][target_paper_for_key].get("answer_key_raw", "")
+                with st.expander("View / Edit Parsed Answer Key Text"):
+                    edited_key = st.text_area(
+                        "Key entries (e.g., `1: A`, `2: 14.2`):",
+                        value=existing_key_text,
+                        height=110,
+                        key=f"manual_key_{target_paper_for_key}",
                     )
-
-                    doc = fitz.open(stream=pdf_bytes, filetype="pdf")
-                    if safe_name not in paper_state["papers"]:
-                        paper_state["papers"][safe_name] = {
-                            "gh_path": gh_pdf_path,
-                            "current_page": 1,
-                            "last_q_num": 1,
-                            "total_pages": len(doc),
-                            "answer_key_raw": "",
-                        }
-                    paper_state["active_paper"] = safe_name
-                    save_gh_json(
-                        GITHUB_TOKEN,
-                        GITHUB_REPO,
-                        GITHUB_BRANCH,
-                        PAPER_STATE_PATH,
-                        paper_state,
-                        paper_state_sha,
-                        f"Set active paper to {safe_name}",
-                    )
-                    st.session_state.last_uploaded_pdf_key = upload_token
-                    st.session_state[f"pdf_bytes_{safe_name}"] = pdf_bytes
-                    st.success(f"Uploaded '{safe_name}' ({len(doc)} pages) once.")
-                    st.rerun()
-                except Exception as e:
-                    st.error(f"Failed to upload PDF to GitHub: {e}")
+                    if st.button("💾 Save Key Edits", key=f"save_key_edits_{target_paper_for_key}"):
+                        paper_state["papers"][target_paper_for_key]["answer_key_raw"] = edited_key
+                        save_gh_json(
+                            GITHUB_TOKEN,
+                            GITHUB_REPO,
+                            GITHUB_BRANCH,
+                            PAPER_STATE_PATH,
+                            paper_state,
+                            paper_state_sha,
+                            f"Update answer key for {target_paper_for_key}",
+                        )
+                        st.success("Answer key updated on GitHub!")
+                        st.rerun()
 
     saved_papers = list(paper_state["papers"].keys())
     if not saved_papers:
@@ -453,12 +526,12 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
     else:
         top_c1, top_c2, top_c3 = st.columns([2, 1, 1])
         with top_c1:
-            default_idx = (
+            curr_idx = (
                 saved_papers.index(paper_state["active_paper"])
-                if paper_state["active_paper"] in saved_papers
+                if paper_state.get("active_paper") in saved_papers
                 else 0
             )
-            chosen_paper = st.selectbox("Saved Question Paper:", saved_papers, index=default_idx)
+            chosen_paper = st.selectbox("Active Question Paper:", saved_papers, index=curr_idx)
             if chosen_paper != paper_state["active_paper"]:
                 paper_state["active_paper"] = chosen_paper
                 paper_state_sha = save_gh_json(
@@ -490,39 +563,6 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
             f"Answer Key Entries: **{len(parsed_key_map)}** · "
             f"**{solver_day} Solved:** {today_solved} / {target_qs}"
         )
-
-        # Answer Key Editor / Uploader per Paper
-        with st.expander(f"🔑 Answer Key for {chosen_paper} ({len(parsed_key_map)} questions loaded)", expanded=False):
-            key_file = st.file_uploader(
-                "Upload Answer Key File (.txt or .pdf):",
-                type=["txt", "pdf"],
-                key=f"key_file_{chosen_paper}",
-            )
-            initial_key_text = p_meta.get("answer_key_raw", "")
-            if key_file is not None:
-                extracted_key = extract_text_from_key_file(key_file)
-                if extracted_key.strip():
-                    initial_key_text = extracted_key
-
-            key_text_input = st.text_area(
-                "Answer Key (e.g., `1: A`, `2: 14.2`, `3: C` — one per line):",
-                value=initial_key_text,
-                height=140,
-                key=f"key_text_{chosen_paper}",
-            )
-            if st.button("💾 Save Answer Key to GitHub", key=f"save_key_{chosen_paper}"):
-                p_meta["answer_key_raw"] = key_text_input
-                paper_state_sha = save_gh_json(
-                    GITHUB_TOKEN,
-                    GITHUB_REPO,
-                    GITHUB_BRANCH,
-                    PAPER_STATE_PATH,
-                    paper_state,
-                    paper_state_sha,
-                    f"Save answer key for {chosen_paper}",
-                )
-                st.success(f"Saved answer key ({len(parse_answer_key(key_text_input))} parsed answers)!")
-                st.rerun()
 
         cache_key = f"pdf_bytes_{chosen_paper}"
         if cache_key not in st.session_state or st.session_state[cache_key] is None:
