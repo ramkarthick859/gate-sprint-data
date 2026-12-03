@@ -88,15 +88,27 @@ def gh_get_file(token: str, repo: str, branch: str, path: str):
 
 def gh_put_file(token: str, repo: str, branch: str, path: str, content_bytes: bytes, message: str, sha=None):
     url = f"https://api.github.com/repos/{repo}/contents/{path}"
-    payload = {
-        "message": message,
-        "content": base64.b64encode(content_bytes).decode("ascii"),
-        "branch": branch,
-    }
-    if sha:
-        payload["sha"] = sha
-    resp = requests.put(url, headers=gh_headers(token), json=payload, timeout=30)
-    resp.raise_for_status()
+
+    def _send(current_sha):
+        payload = {
+            "message": message,
+            "content": base64.b64encode(content_bytes).decode("ascii"),
+            "branch": branch,
+        }
+        if current_sha:
+            payload["sha"] = current_sha
+        return requests.put(url, headers=gh_headers(token), json=payload, timeout=30)
+
+    resp = _send(sha)
+    if resp.status_code in (409, 422):
+        _, fresh_sha = gh_get_file(token, repo, branch, path)
+        resp = _send(fresh_sha)
+
+    if not resp.ok:
+        raise requests.exceptions.HTTPError(
+            f"GitHub PUT failed ({resp.status_code}) for '{path}' on branch '{branch}': {resp.text[:300]}",
+            response=resp,
+        )
     return resp.json()["content"]["sha"]
 
 
@@ -283,20 +295,48 @@ def extract_text_from_key_file(uploaded_key_file) -> str:
     return raw_bytes.decode("utf-8", errors="replace")
 
 
+def page_contains_question(page_text: str, q_num: int) -> bool:
+    if not page_text:
+        return False
+    patterns = [
+        re.compile(rf"(?im)^\s*(?:Q\.?|Question)?\s*{q_num}\s*[\.\):\-]"),
+        re.compile(rf"(?i)\bQ\.?\s*{q_num}\b"),
+    ]
+    return any(p.search(page_text) for p in patterns)
+
+
 def find_page_for_question(pdf_bytes: bytes, q_num: int, fallback_page: int, total_pages: int) -> int:
+    """
+    Checks the current/fallback page first (since a page may contain multiple questions),
+    then scans subsequent pages before searching earlier pages or falling back.
+    """
+    safe_fallback = max(1, min(int(fallback_page), max(1, int(total_pages))))
     try:
         doc = fitz.open(stream=pdf_bytes, filetype="pdf")
-        patterns = [
-            re.compile(rf"(?im)^\s*(?:Q\.?|Question)?\s*{q_num}\s*[\.\):\-]"),
-            re.compile(rf"(?i)\bQ\.?\s*{q_num}\b"),
-        ]
-        for idx, page in enumerate(doc):
-            txt = page.get_text("text") or ""
-            if any(p.search(txt) for p in patterns):
+        num_pages = len(doc)
+        if num_pages == 0:
+            return 1
+        start_idx = max(0, min(safe_fallback - 1, num_pages - 1))
+
+        # 1. Check current page first
+        curr_txt = doc[start_idx].get_text("text") or ""
+        if page_contains_question(curr_txt, q_num):
+            return start_idx + 1
+
+        # 2. Check forward pages first
+        for idx in range(start_idx + 1, num_pages):
+            txt = doc[idx].get_text("text") or ""
+            if page_contains_question(txt, q_num):
+                return idx + 1
+
+        # 3. Check earlier pages if needed (e.g., jumping backwards)
+        for idx in range(0, start_idx):
+            txt = doc[idx].get_text("text") or ""
+            if page_contains_question(txt, q_num):
                 return idx + 1
     except Exception:
         pass
-    return max(1, min(int(fallback_page), int(total_pages)))
+    return safe_fallback
 
 
 def save_formula_entry_gh(token: str, repo: str, branch: str, day_num: int, entry_date, subject: str, text: str, uploaded_files=None):
@@ -779,7 +819,7 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
             f"**{solver_day} Solved:** {today_solved} / {target_qs}"
         )
 
-        # Step buttons: Previous/Next Page & Previous/Next Question
+        # Step buttons: Previous/Next Page & Previous/Next Question (checks current page first)
         step_c1, step_c2, step_c3, step_c4 = st.columns(4)
         step_updated = False
         step_msg = ""
@@ -800,14 +840,14 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
                 p_meta["last_q_num"] = prev_q
                 p_meta["current_page"] = find_page_for_question(pdf_bytes, prev_q, curr_page_now, total_pages_now)
                 step_updated = True
-                step_msg = f"Move {chosen_paper} to Q.{prev_q}"
+                step_msg = f"Move {chosen_paper} to Q.{prev_q} (Page {p_meta['current_page']})"
         with step_c4:
             if st.button("⏭️ Next Question", key=f"next_q_{chosen_paper}"):
                 next_q = q_num_now + 1
                 p_meta["last_q_num"] = next_q
                 p_meta["current_page"] = find_page_for_question(pdf_bytes, next_q, curr_page_now, total_pages_now)
                 step_updated = True
-                step_msg = f"Move {chosen_paper} to Q.{next_q}"
+                step_msg = f"Move {chosen_paper} to Q.{next_q} (Page {p_meta['current_page']})"
 
         if step_updated:
             save_gh_json(
