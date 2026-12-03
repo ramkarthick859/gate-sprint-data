@@ -105,10 +105,10 @@ def gh_put_file(token: str, repo: str, branch: str, path: str, content_bytes: by
         resp = _send(fresh_sha)
 
     if not resp.ok:
-        raise requests.exceptions.HTTPError(
-            f"GitHub PUT failed ({resp.status_code}) for '{path}' on branch '{branch}': {resp.text[:300]}",
-            response=resp,
-        )
+        detail = f"GitHub PUT failed ({resp.status_code}) for '{path}' on branch '{branch}': {resp.text[:300]}"
+        print(detail)
+        raise requests.exceptions.HTTPError(detail, response=resp)
+
     return resp.json()["content"]["sha"]
 
 
@@ -545,7 +545,7 @@ if nav_page == "📅 25-Day Daily Tracker":
             "pyq_solved_count": pyq_count,
             "notes": daily_note,
         }
-        save_gh_json(
+        tracker_sha = save_gh_json(
             GITHUB_TOKEN,
             GITHUB_REPO,
             GITHUB_BRANCH,
@@ -571,7 +571,7 @@ if nav_page == "📅 25-Day Daily Tracker":
         }
         for day, status in tracker_data.items()
     ]
-    st.dataframe(overview_rows, use_container_width=True, hide_index=True)
+    st.dataframe(overview_rows, width="stretch", hide_index=True)
 
 # ==========================================
 # SECTION 2: QUESTION PAPER + GEMINI SOLVER
@@ -626,7 +626,7 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
                                 "answer_key_raw": "",
                             }
                         paper_state["active_paper"] = safe_name
-                        save_gh_json(
+                        paper_state_sha = save_gh_json(
                             GITHUB_TOKEN,
                             GITHUB_REPO,
                             GITHUB_BRANCH,
@@ -666,7 +666,7 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
                             extracted_key = extract_text_from_key_file(key_file)
                             parsed_preview = parse_answer_key(extracted_key)
                             paper_state["papers"][target_paper_for_key]["answer_key_raw"] = extracted_key
-                            save_gh_json(
+                            paper_state_sha = save_gh_json(
                                 GITHUB_TOKEN,
                                 GITHUB_REPO,
                                 GITHUB_BRANCH,
@@ -693,7 +693,7 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
                     )
                     if st.button("💾 Save Key Edits", key=f"save_key_edits_{target_paper_for_key}"):
                         paper_state["papers"][target_paper_for_key]["answer_key_raw"] = edited_key
-                        save_gh_json(
+                        paper_state_sha = save_gh_json(
                             GITHUB_TOKEN,
                             GITHUB_REPO,
                             GITHUB_BRANCH,
@@ -724,7 +724,7 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
             )
             if chosen_paper != paper_state["active_paper"]:
                 paper_state["active_paper"] = chosen_paper
-                save_gh_json(
+                paper_state_sha = save_gh_json(
                     GITHUB_TOKEN,
                     GITHUB_REPO,
                     GITHUB_BRANCH,
@@ -773,7 +773,7 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
                     subj_q = 11
                     p_meta["last_q_num"] = subj_q
                     p_meta["current_page"] = find_page_for_question(pdf_bytes, subj_q, curr_page_now, total_pages_now)
-                    save_gh_json(
+                    paper_state_sha = save_gh_json(
                         GITHUB_TOKEN,
                         GITHUB_REPO,
                         GITHUB_BRANCH,
@@ -797,7 +797,7 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
                     target_q = SECTION_PRESETS[preset_choice]
                     p_meta["last_q_num"] = target_q
                     p_meta["current_page"] = find_page_for_question(pdf_bytes, target_q, curr_page_now, total_pages_now)
-                    save_gh_json(
+                    paper_state_sha = save_gh_json(
                         GITHUB_TOKEN,
                         GITHUB_REPO,
                         GITHUB_BRANCH,
@@ -850,7 +850,7 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
                 step_msg = f"Move {chosen_paper} to Q.{next_q} (Page {p_meta['current_page']})"
 
         if step_updated:
-            save_gh_json(
+            paper_state_sha = save_gh_json(
                 GITHUB_TOKEN,
                 GITHUB_REPO,
                 GITHUB_BRANCH,
@@ -893,7 +893,7 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
                     if st.button("Apply Override", key=f"btn_em_{chosen_paper}"):
                         p_meta["current_page"] = int(em_page)
                         p_meta["last_q_num"] = int(em_q)
-                        save_gh_json(
+                        paper_state_sha = save_gh_json(
                             GITHUB_TOKEN,
                             GITHUB_REPO,
                             GITHUB_BRANCH,
@@ -909,7 +909,7 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
 
             disp_pix = page_obj.get_pixmap(dpi=150)
             page_img = Image.frombytes("RGB", [disp_pix.width, disp_pix.height], disp_pix.samples)
-            st.image(page_img, caption=f"{chosen_paper} — Page {curr_page_now}", use_container_width=True)
+            st.image(page_img, caption=f"{chosen_paper} — Page {curr_page_now}", width="stretch")
 
             fast_pix = page_obj.get_pixmap(dpi=115)
             gemini_page_img = Image.frombytes("RGB", [fast_pix.width, fast_pix.height], fast_pix.samples)
@@ -940,13 +940,13 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
                 solve_clicked = st.button(
                     f"🚀 Solve Q.{q_num_now}",
                     type="primary",
-                    use_container_width=True,
+                    width="stretch",
                     key="btn_solve_q",
                 )
             with act_c2:
                 advance_clicked = st.button(
                     f"⏭️ Advance to Q.{q_num_now + 1}",
-                    use_container_width=True,
+                    width="stretch",
                     key="btn_advance_q",
                 )
 
@@ -959,7 +959,7 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
             )
             ask_doubt_clicked = st.button(
                 f"💬 Ask Doubt on Q.{q_num_now}",
-                use_container_width=True,
+                width="stretch",
                 key="btn_ask_doubt",
             )
 
@@ -973,7 +973,7 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
                 )
                 p_meta["last_q_num"] = next_q
                 p_meta["current_page"] = next_page
-                save_gh_json(
+                paper_state_sha = save_gh_json(
                     GITHUB_TOKEN,
                     GITHUB_REPO,
                     GITHUB_BRANCH,
@@ -1029,7 +1029,7 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
                         tracker_data[solver_day]["pyq_solved_count"] = today_solved + 1
                         if tracker_data[solver_day]["pyq_solved_count"] >= target_qs:
                             tracker_data[solver_day]["gate_pyq"] = True
-                        save_gh_json(
+                        tracker_sha = save_gh_json(
                             GITHUB_TOKEN,
                             GITHUB_REPO,
                             GITHUB_BRANCH,
@@ -1052,7 +1052,7 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
                                 "solution": answer_md,
                             },
                         )
-                        save_gh_json(
+                        pyq_logs_sha = save_gh_json(
                             GITHUB_TOKEN,
                             GITHUB_REPO,
                             GITHUB_BRANCH,
@@ -1118,7 +1118,7 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
                                 "solution": f"### Doubt Clarification (Q.{q_num_now})\n**Question:** {doubt_input.strip()}\n\n{doubt_ans}",
                             },
                         )
-                        save_gh_json(
+                        pyq_logs_sha = save_gh_json(
                             GITHUB_TOKEN,
                             GITHUB_REPO,
                             GITHUB_BRANCH,
@@ -1202,7 +1202,7 @@ elif nav_page == "📐 Formula Vault & PDF":
                         day_key = f"Day {f_day_num}"
                         if day_key in tracker_data:
                             tracker_data[day_key]["gate_revision"] = True
-                            save_gh_json(
+                            tracker_sha = save_gh_json(
                                 GITHUB_TOKEN,
                                 GITHUB_REPO,
                                 GITHUB_BRANCH,
@@ -1248,7 +1248,7 @@ elif nav_page == "📐 Formula Vault & PDF":
                     for p_idx, page in enumerate(preview_doc):
                         pix = page.get_pixmap(dpi=140)
                         img = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
-                        st.image(img, caption=f"Page {p_idx + 1} of {len(preview_doc)}", use_container_width=True)
+                        st.image(img, caption=f"Page {p_idx + 1} of {len(preview_doc)}", width="stretch")
                 else:
                     st.info(f"No formula sheets saved between Day {start_day} and Day {end_day} yet.")
             except Exception as e:
