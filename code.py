@@ -296,47 +296,52 @@ def extract_text_from_key_file(uploaded_key_file) -> str:
 
 
 def page_contains_question(page_text: str, q_num: int) -> bool:
+    """
+    Matches question labels like 'Q.35', 'Q35', 'Question 35', or a standalone
+    question number line '35' / '35.' while avoiding numbers inside decimals/years/ranges.
+    """
     if not page_text:
         return False
     patterns = [
-        re.compile(rf"(?im)^\s*(?:Q\.?|Question)?\s*{q_num}\s*[\.\):\-]"),
+        re.compile(rf"(?im)^\s*(?:Q\.?|Question)?\s*{q_num}\s*(?:[\.\):\-]|$)"),
         re.compile(rf"(?i)\bQ\.?\s*{q_num}\b"),
     ]
     return any(p.search(page_text) for p in patterns)
 
 
-def find_page_for_question(pdf_bytes: bytes, q_num: int, fallback_page: int, total_pages: int) -> int:
+def find_page_for_question(pdf_bytes: bytes, q_num: int, fallback_page: int, total_pages: int) -> tuple[int, bool]:
     """
-    Checks the current/fallback page first (since a page may contain multiple questions),
-    then scans subsequent pages before searching earlier pages or falling back.
+    Checks current/fallback page first (since pages may contain multiple questions),
+    then scans subsequent pages, then earlier pages.
+    Returns (page_number_1_based, matched_in_pdf_text).
     """
     safe_fallback = max(1, min(int(fallback_page), max(1, int(total_pages))))
     try:
         doc = fitz.open(stream=pdf_bytes, filetype="pdf")
         num_pages = len(doc)
         if num_pages == 0:
-            return 1
+            return 1, False
         start_idx = max(0, min(safe_fallback - 1, num_pages - 1))
 
         # 1. Check current page first
         curr_txt = doc[start_idx].get_text("text") or ""
         if page_contains_question(curr_txt, q_num):
-            return start_idx + 1
+            return start_idx + 1, True
 
         # 2. Check forward pages first
         for idx in range(start_idx + 1, num_pages):
             txt = doc[idx].get_text("text") or ""
             if page_contains_question(txt, q_num):
-                return idx + 1
+                return idx + 1, True
 
-        # 3. Check earlier pages if needed (e.g., jumping backwards)
+        # 3. Check earlier pages if jumping backwards
         for idx in range(0, start_idx):
             txt = doc[idx].get_text("text") or ""
             if page_contains_question(txt, q_num):
-                return idx + 1
+                return idx + 1, True
     except Exception:
         pass
-    return safe_fallback
+    return safe_fallback, False
 
 
 def save_formula_entry_gh(token: str, repo: str, branch: str, day_num: int, entry_date, subject: str, text: str, uploaded_files=None):
@@ -583,6 +588,8 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
         st.session_state.last_uploaded_pdf_key = None
     if "last_uploaded_key_token" not in st.session_state:
         st.session_state.last_uploaded_key_token = None
+    if "q_text_match_status" not in st.session_state:
+        st.session_state.q_text_match_status = {}
 
     saved_papers = list(paper_state["papers"].keys())
     default_idx = (
@@ -771,8 +778,10 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
             with jmp_c1:
                 if st.button("🎯 Go to Subject Section (Q.11)", type="secondary", key=f"go_subj_{chosen_paper}"):
                     subj_q = 11
+                    found_pg, matched = find_page_for_question(pdf_bytes, subj_q, curr_page_now, total_pages_now)
                     p_meta["last_q_num"] = subj_q
-                    p_meta["current_page"] = find_page_for_question(pdf_bytes, subj_q, curr_page_now, total_pages_now)
+                    p_meta["current_page"] = found_pg
+                    st.session_state.q_text_match_status[f"{chosen_paper}_{subj_q}"] = matched
                     paper_state_sha = save_gh_json(
                         GITHUB_TOKEN,
                         GITHUB_REPO,
@@ -795,8 +804,10 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
                 st.write("")
                 if st.button("Jump Now", key=f"btn_jump_preset_{chosen_paper}"):
                     target_q = SECTION_PRESETS[preset_choice]
+                    found_pg, matched = find_page_for_question(pdf_bytes, target_q, curr_page_now, total_pages_now)
                     p_meta["last_q_num"] = target_q
-                    p_meta["current_page"] = find_page_for_question(pdf_bytes, target_q, curr_page_now, total_pages_now)
+                    p_meta["current_page"] = found_pg
+                    st.session_state.q_text_match_status[f"{chosen_paper}_{target_q}"] = matched
                     paper_state_sha = save_gh_json(
                         GITHUB_TOKEN,
                         GITHUB_REPO,
@@ -837,15 +848,19 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
         with step_c3:
             if st.button("⏮️ Previous Question", disabled=(q_num_now <= 1), key=f"prev_q_{chosen_paper}"):
                 prev_q = q_num_now - 1
+                found_pg, matched = find_page_for_question(pdf_bytes, prev_q, curr_page_now, total_pages_now)
                 p_meta["last_q_num"] = prev_q
-                p_meta["current_page"] = find_page_for_question(pdf_bytes, prev_q, curr_page_now, total_pages_now)
+                p_meta["current_page"] = found_pg
+                st.session_state.q_text_match_status[f"{chosen_paper}_{prev_q}"] = matched
                 step_updated = True
                 step_msg = f"Move {chosen_paper} to Q.{prev_q} (Page {p_meta['current_page']})"
         with step_c4:
             if st.button("⏭️ Next Question", key=f"next_q_{chosen_paper}"):
                 next_q = q_num_now + 1
+                found_pg, matched = find_page_for_question(pdf_bytes, next_q, curr_page_now, total_pages_now)
                 p_meta["last_q_num"] = next_q
-                p_meta["current_page"] = find_page_for_question(pdf_bytes, next_q, curr_page_now, total_pages_now)
+                p_meta["current_page"] = found_pg
+                st.session_state.q_text_match_status[f"{chosen_paper}_{next_q}"] = matched
                 step_updated = True
                 step_msg = f"Move {chosen_paper} to Q.{next_q} (Page {p_meta['current_page']})"
 
@@ -863,6 +878,14 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
 
         q_num_now = int(p_meta.get("last_q_num", 1))
         curr_page_now = int(p_meta.get("current_page", 1))
+
+        match_state = st.session_state.q_text_match_status.get(f"{chosen_paper}_{q_num_now}")
+        if match_state is False:
+            st.warning(
+                f"Could not confirm **Q.{q_num_now}** in the PDF's text layer (showing **Page {curr_page_now}**). "
+                "Use **Next Page / Previous Page** or **🚨 Emergency Override** if Q."
+                f"{q_num_now} is on another page before solving."
+            )
 
         left_col, right_col = st.columns([1.15, 1])
 
@@ -893,6 +916,7 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
                     if st.button("Apply Override", key=f"btn_em_{chosen_paper}"):
                         p_meta["current_page"] = int(em_page)
                         p_meta["last_q_num"] = int(em_q)
+                        st.session_state.q_text_match_status[f"{chosen_paper}_{int(em_q)}"] = True
                         paper_state_sha = save_gh_json(
                             GITHUB_TOKEN,
                             GITHUB_REPO,
@@ -965,7 +989,7 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
 
             if advance_clicked:
                 next_q = q_num_now + 1
-                next_page = find_page_for_question(
+                next_page, matched = find_page_for_question(
                     pdf_bytes,
                     next_q,
                     curr_page_now,
@@ -973,6 +997,7 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
                 )
                 p_meta["last_q_num"] = next_q
                 p_meta["current_page"] = next_page
+                st.session_state.q_text_match_status[f"{chosen_paper}_{next_q}"] = matched
                 paper_state_sha = save_gh_json(
                     GITHUB_TOKEN,
                     GITHUB_REPO,
