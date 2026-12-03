@@ -53,6 +53,363 @@ SECTION_PRESETS = {
     "Aptitude Start (Q.1)": 1,
 }
 
+SUPERSCRIPT_MAP = {
+    "0": "⁰",
+    "1": "¹",
+    "2": "²",
+    "3": "³",
+    "4": "⁴",
+    "5": "⁵",
+    "6": "⁶",
+    "7": "⁷",
+    "8": "⁸",
+    "9": "⁹",
+    "+": "⁺",
+    "-": "⁻",
+    "n": "ⁿ",
+}
+
+SUBSCRIPT_MAP = {
+    "0": "₀",
+    "1": "₁",
+    "2": "₂",
+    "3": "₃",
+    "4": "₄",
+    "5": "₅",
+    "6": "₆",
+    "7": "₇",
+    "8": "₈",
+    "9": "₉",
+    "+": "₊",
+    "-": "₋",
+}
+
+LATEX_SYMBOL_MAP = {
+    r"\times": "×",
+    r"\cdot": "·",
+    r"\div": "÷",
+    r"\pm": "±",
+    r"\mp": "∓",
+    r"\rightarrow": "→",
+    r"\to": "→",
+    r"\leftarrow": "←",
+    r"\Rightarrow": "⇒",
+    r"\Leftrightarrow": "⇔",
+    r"\leq": "≤",
+    r"\le": "≤",
+    r"\geq": "≥",
+    r"\ge": "≥",
+    r"\neq": "≠",
+    r"\ne": "≠",
+    r"\approx": "≈",
+    r"\propto": "∝",
+    r"\infty": "∞",
+    r"\int": "∫",
+    r"\iint": "∬",
+    r"\oint": "∮",
+    r"\sum": "∑",
+    r"\prod": "∏",
+    r"\partial": "∂",
+    r"\nabla": "∇",
+    r"\alpha": "α",
+    r"\beta": "β",
+    r"\gamma": "γ",
+    r"\Gamma": "Γ",
+    r"\delta": "δ",
+    r"\Delta": "Δ",
+    r"\epsilon": "ε",
+    r"\varepsilon": "ε",
+    r"\zeta": "ζ",
+    r"\eta": "η",
+    r"\theta": "θ",
+    r"\Theta": "Θ",
+    r"\lambda": "λ",
+    r"\Lambda": "Λ",
+    r"\mu": "µ",
+    r"\nu": "ν",
+    r"\xi": "ξ",
+    r"\pi": "π",
+    r"\Pi": "Π",
+    r"\rho": "ρ",
+    r"\sigma": "σ",
+    r"\Sigma": "Σ",
+    r"\tau": "τ",
+    r"\phi": "φ",
+    r"\varphi": "φ",
+    r"\Phi": "Φ",
+    r"\psi": "ψ",
+    r"\Psi": "Ψ",
+    r"\omega": "ω",
+    r"\Omega": "Ω",
+    r"\degree": "°",
+    r"\circ": "°",
+}
+
+PDF_UNICODE_REPLACEMENTS = {
+    "∫": "integral ",
+    "∬": "double-integral ",
+    "∮": "contour-integral ",
+    "∑": "sum ",
+    "∏": "prod ",
+    "√": "sqrt",
+    "²": "^2",
+    "³": "^3",
+    "¹": "^1",
+    "⁰": "^0",
+    "⁴": "^4",
+    "⁵": "^5",
+    "⁶": "^6",
+    "⁷": "^7",
+    "⁸": "^8",
+    "⁹": "^9",
+    "₀": "_0",
+    "₁": "_1",
+    "₂": "_2",
+    "₃": "_3",
+    "₄": "_4",
+    "₅": "_5",
+    "₆": "_6",
+    "₇": "_7",
+    "₈": "_8",
+    "₉": "_9",
+    "×": " x ",
+    "·": " * ",
+    "÷": " / ",
+    "±": "+/-",
+    "∓": "-/+",
+    "→": " -> ",
+    "←": " <- ",
+    "⇒": " => ",
+    "⇔": " <=> ",
+    "≤": "<=",
+    "≥": ">=",
+    "≠": "!=",
+    "≈": "~=",
+    "∝": " prop. to ",
+    "∞": "infinity",
+    "∂": "d",
+    "∇": "del",
+    "α": "alpha",
+    "β": "beta",
+    "γ": "gamma",
+    "Γ": "Gamma",
+    "δ": "delta",
+    "Δ": "Delta",
+    "ε": "epsilon",
+    "ζ": "zeta",
+    "η": "eta",
+    "θ": "theta",
+    "Θ": "Theta",
+    "λ": "lambda",
+    "Λ": "Lambda",
+    "µ": "u",
+    "μ": "u",
+    "ν": "nu",
+    "ξ": "xi",
+    "π": "pi",
+    "Π": "Pi",
+    "ρ": "rho",
+    "σ": "sigma",
+    "Σ": "Sigma",
+    "τ": "tau",
+    "φ": "phi",
+    "Φ": "Phi",
+    "ψ": "psi",
+    "Ψ": "Psi",
+    "ω": "omega",
+    "Ω": "Ohm",
+    "°": " deg",
+    "—": "-",
+    "–": "-",
+    "“": '"',
+    "”": '"',
+    "‘": "'",
+    "’": "'",
+    "•": "*",
+}
+
+
+def extract_formula_section(solution_md: str) -> str:
+    """Extracts only the text under the Formula heading from a solution breakdown."""
+    if not solution_md:
+        return ""
+    match = re.search(
+        r"(?ims)^#{1,4}\s*(?:\d+\.\s*)?Formula(?:\s+Sheet)?\s*$\s*(.*?)(?=^#{1,4}\s+|\Z)",
+        solution_md,
+    )
+    if match:
+        return match.group(1).strip()
+    return solution_md.strip()
+
+
+def _replace_braced_group(text: str, macro: str, replacer) -> str:
+    pattern = re.compile(rf"\\{macro}\s*\{{")
+    while True:
+        m = pattern.search(text)
+        if not m:
+            break
+        start_brace = m.end() - 1
+        depth = 0
+        end_idx = None
+        for idx in range(start_brace, len(text)):
+            if text[idx] == "{":
+                depth += 1
+            elif text[idx] == "}":
+                depth -= 1
+                if depth == 0:
+                    end_idx = idx
+                    break
+        if end_idx is None:
+            break
+        inner = text[start_brace + 1 : end_idx]
+        text = text[: m.start()] + replacer(inner) + text[end_idx + 1 :]
+    return text
+
+
+def _replace_frac(text: str) -> str:
+    pattern = re.compile(r"\\(?:d?frac)\s*\{")
+    while True:
+        m = pattern.search(text)
+        if not m:
+            break
+        num_start = m.end() - 1
+        depth = 0
+        num_end = None
+        for idx in range(num_start, len(text)):
+            if text[idx] == "{":
+                depth += 1
+            elif text[idx] == "}":
+                depth -= 1
+                if depth == 0:
+                    num_end = idx
+                    break
+        if num_end is None or num_end + 1 >= len(text) or text[num_end + 1] != "{":
+            break
+        den_start = num_end + 1
+        depth = 0
+        den_end = None
+        for idx in range(den_start, len(text)):
+            if text[idx] == "{":
+                depth += 1
+            elif text[idx] == "}":
+                depth -= 1
+                if depth == 0:
+                    den_end = idx
+                    break
+        if den_end is None:
+            break
+        num_str = text[num_start + 1 : num_end].strip()
+        den_str = text[den_start + 1 : den_end].strip()
+        text = text[: m.start()] + f"({num_str})/({den_str})" + text[den_end + 1 :]
+    return text
+
+
+def format_formulas_readable(raw_text: str) -> str:
+    """Converts raw LaTeX & markup in formula text into clear, human-readable formulas and symbols."""
+    if not raw_text:
+        return ""
+    s = raw_text.replace("\r\n", "\n")
+
+    # Strip $$ and $ math wrappers
+    s = re.sub(r"\$\$(.+?)\$\$", r"\1", s, flags=re.DOTALL)
+    s = re.sub(r"(?<!\$)\$([^$\n]+?)\$(?!\$)", r"\1", s)
+
+    # Convert \text{...}, \mathrm{...}, \mathbf{...}
+    for macro in ("text", "mathrm", "mathbf", "operatorname"):
+        s = _replace_braced_group(s, macro, lambda inner: inner)
+
+    # Convert \sqrt{...}
+    s = _replace_braced_group(s, "sqrt", lambda inner: f"√({inner})")
+
+    # Convert \frac{a}{b}
+    s = _replace_frac(s)
+
+    # Remove sizing commands like \left, \right, \big, \Big
+    s = re.sub(r"\\(?:left|right|big|Big|bigg|Bigg)\s*", "", s)
+
+    # Replace LaTeX symbols with readable math/unit symbols
+    for tex_cmd, sym in sorted(LATEX_SYMBOL_MAP.items(), key=lambda x: -len(x[0])):
+        s = s.replace(tex_cmd, sym)
+
+    # Convert superscripts ^{...} or ^x
+    def _sup_repl(m):
+        grp = (m.group(1) or m.group(2) or "").strip()
+        if all(ch in SUPERSCRIPT_MAP for ch in grp):
+            return "".join(SUPERSCRIPT_MAP[ch] for ch in grp)
+        return f"^({grp})" if len(grp) > 1 else f"^{grp}"
+
+    s = re.sub(r"\^\s*(?:\{([^{}]+)\}|([A-Za-z0-9+\-]))", _sup_repl, s)
+
+    # Convert subscripts _{...} or _x
+    def _sub_repl(m):
+        grp = (m.group(1) or m.group(2) or "").strip()
+        if all(ch in SUBSCRIPT_MAP for ch in grp):
+            return "".join(SUBSCRIPT_MAP[ch] for ch in grp)
+        return f"_({grp})" if len(grp) > 1 else f"_{grp}"
+
+    s = re.sub(r"_\s*(?:\{([^{}]+)\}|([A-Za-z0-9+\-]))", _sub_repl, s)
+
+    # Clean stray backslashes before punctuation or spacing
+    s = re.sub(r"\\([,;:!])", r"\1", s)
+    s = re.sub(r"\\[a-zA-Z]+", "", s)
+    s = s.replace("{", "").replace("}", "")
+    s = re.sub(r"\*\*([^*]+)\*\*", r"\1", s)
+    s = re.sub(r"[ \t]{2,}", " ", s)
+    s = re.sub(r"\n{3,}", "\n\n", s)
+    return s.strip()
+
+
+def to_pdf_safe_text(text: str) -> str:
+    """Converts readable formula/unit text into clean ASCII/Latin-1 text safe for FPDF."""
+    cleaned = format_formulas_readable(text)
+    for k, v in PDF_UNICODE_REPLACEMENTS.items():
+        cleaned = cleaned.replace(k, v)
+    return cleaned.encode("latin-1", "replace").decode("latin-1")
+
+
+def render_formula_card_image(title: str, formula_text: str) -> bytes:
+    """Renders a clean visual formula card image (PNG) for display in the Formula Vault."""
+    readable = format_formulas_readable(formula_text)
+    safe_img_txt = to_pdf_safe_text(readable)
+    lines = []
+    for para in safe_img_txt.splitlines():
+        if not para.strip():
+            lines.append("")
+            continue
+        words = para.split(" ")
+        curr = ""
+        for w in words:
+            candidate = f"{curr} {w}".strip()
+            if len(candidate) > 78:
+                lines.append(curr)
+                curr = w
+            else:
+                curr = candidate
+        if curr:
+            lines.append(curr)
+
+    line_h = 26
+    pad = 28
+    width = 920
+    height = max(140, pad * 2 + 44 + len(lines) * line_h)
+
+    img = Image.new("RGB", (width, height), color=(248, 250, 252))
+    from PIL import ImageDraw
+
+    draw = ImageDraw.Draw(img)
+    draw.rectangle([8, 8, width - 8, height - 8], outline=(203, 213, 225), width=2)
+    draw.text((pad, pad), to_pdf_safe_text(title)[:85], fill=(15, 23, 42))
+    draw.line([(pad, pad + 32), (width - pad, pad + 32)], fill=(203, 213, 225), width=1)
+
+    y = pad + 44
+    for ln in lines:
+        draw.text((pad, y), ln, fill=(30, 41, 59))
+        y += line_h
+
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return buf.getvalue()
+
 
 def read_secret(key: str, default: str = "") -> str:
     try:
@@ -216,12 +573,6 @@ def get_initial_tracker() -> dict:
 
 
 def parse_answer_key(raw_text: str) -> dict:
-    """
-    Parses GATE answer key rows whether extracted on a single line or across
-    consecutive lines per entry:
-      Q. No. | Session | Question Type | Section | Key/Range | Marks
-    Returns {q_num: {"type": q_type, "section": sec, "key": key_val, "marks": marks}}.
-    """
     key_map = {}
     if not raw_text:
         return key_map
@@ -332,10 +683,6 @@ def extract_text_from_key_file(uploaded_key_file) -> str:
 
 
 def page_contains_question(page_text: str, q_num: int) -> bool:
-    """
-    Matches question labels like 'Q.35', 'Q35', 'Question 35', or a standalone
-    question number line '35' / '35.' while avoiding numbers inside decimals/years/ranges.
-    """
     if not page_text:
         return False
     patterns = [
@@ -346,11 +693,6 @@ def page_contains_question(page_text: str, q_num: int) -> bool:
 
 
 def find_page_for_question(pdf_bytes: bytes, q_num: int, fallback_page: int, total_pages: int) -> tuple[int, bool]:
-    """
-    Checks current/fallback page first (since pages may contain multiple questions),
-    then scans subsequent pages, then earlier pages.
-    Returns (page_number_1_based, matched_in_pdf_text).
-    """
     safe_fallback = max(1, min(int(fallback_page), max(1, int(total_pages))))
     try:
         doc = fitz.open(stream=pdf_bytes, filetype="pdf")
@@ -359,18 +701,15 @@ def find_page_for_question(pdf_bytes: bytes, q_num: int, fallback_page: int, tot
             return 1, False
         start_idx = max(0, min(safe_fallback - 1, num_pages - 1))
 
-        # 1. Check current page first
         curr_txt = doc[start_idx].get_text("text") or ""
         if page_contains_question(curr_txt, q_num):
             return start_idx + 1, True
 
-        # 2. Check forward pages first
         for idx in range(start_idx + 1, num_pages):
             txt = doc[idx].get_text("text") or ""
             if page_contains_question(txt, q_num):
                 return idx + 1, True
 
-        # 3. Check earlier pages if jumping backwards
         for idx in range(0, start_idx):
             txt = doc[idx].get_text("text") or ""
             if page_contains_question(txt, q_num):
@@ -380,13 +719,40 @@ def find_page_for_question(pdf_bytes: bytes, q_num: int, fallback_page: int, tot
     return safe_fallback, False
 
 
-def save_formula_entry_gh(token: str, repo: str, branch: str, day_num: int, entry_date, subject: str, text: str, uploaded_files=None):
+def save_formula_entry_gh(
+    token: str,
+    repo: str,
+    branch: str,
+    day_num: int,
+    entry_date,
+    subject: str,
+    text: str,
+    uploaded_files=None,
+    auto_render_formula_image: bool = False,
+):
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
     formula_folder = f"{REPO_PREFIX}/daily_formulas"
     image_paths = []
+    img_counter = 0
+
+    clean_subject = subject.strip() or "General Formula Sheet"
+    readable_text = format_formulas_readable(text.strip())
+
+    if auto_render_formula_image and readable_text:
+        card_bytes = render_formula_card_image(f"Day {day_num} - {clean_subject}", readable_text)
+        gh_card_path = f"{formula_folder}/day{day_num:02d}_{timestamp}_formula_{img_counter}.png"
+        gh_put_file(
+            token,
+            repo,
+            branch,
+            gh_card_path,
+            card_bytes,
+            f"Add formula card image for Day {day_num}",
+        )
+        image_paths.append(gh_card_path)
+        img_counter += 1
 
     if uploaded_files:
-        img_counter = 0
         for file in uploaded_files:
             ext = os.path.splitext(file.name)[1].lower()
             if ext == ".pdf":
@@ -424,8 +790,8 @@ def save_formula_entry_gh(token: str, repo: str, branch: str, day_num: int, entr
         "day_num": int(day_num),
         "day_label": f"Day {day_num}",
         "date": str(entry_date),
-        "subject": subject.strip() or "General Formula Sheet",
-        "text": text.strip(),
+        "subject": clean_subject,
+        "text": readable_text,
         "images": image_paths,
     }
     meta_path = f"{formula_folder}/day{day_num:02d}_{timestamp}.json"
@@ -463,14 +829,12 @@ def build_consolidated_pdf_gh(token: str, repo: str, branch: str, start_day: int
         pdf.add_page()
         pdf.set_font("Helvetica", "B", 15)
         title_line = f"{entry['day_label']} ({entry.get('date', '')}) - {entry['subject']}"
-        clean_title = title_line.encode("latin-1", "replace").decode("latin-1")
-        pdf.cell(0, 10, clean_title, ln=True)
+        pdf.cell(0, 10, to_pdf_safe_text(title_line), ln=True)
         pdf.ln(3)
 
         if entry.get("text"):
             pdf.set_font("Helvetica", "", 11)
-            clean_text = entry["text"].encode("latin-1", "replace").decode("latin-1")
-            pdf.multi_cell(0, 7, clean_text)
+            pdf.multi_cell(0, 7, to_pdf_safe_text(entry["text"]))
             pdf.ln(4)
 
         for gh_img_path in entry.get("images", []):
@@ -829,7 +1193,6 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
         total_pages_now = max(1, int(p_meta.get("total_pages", len(doc_tmp) or 1)))
         curr_page_now = max(1, min(curr_page_now, total_pages_now))
 
-        # Direct jump bar so you can skip Aptitude and start right in your Subject Section
         with st.container(border=True):
             jmp_c1, jmp_c2, jmp_c3 = st.columns([1.4, 2, 1])
             with jmp_c1:
@@ -887,7 +1250,6 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
             f"**{solver_day} Solved:** {today_solved} / {target_qs}"
         )
 
-        # Step buttons: Previous/Next Page & Previous/Next Question (checks current page first)
         step_c1, step_c2, step_c3, step_c4 = st.columns(4)
         step_updated = False
         step_msg = ""
@@ -1015,7 +1377,6 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
                 key="txt_q_prompt",
             )
 
-            # Separate Solve and Advance buttons
             act_c1, act_c2 = st.columns(2)
             with act_c1:
                 solve_clicked = st.button(
@@ -1031,7 +1392,6 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
                     key="btn_advance_q",
                 )
 
-            # Dedicated prompt box for asking doubts about the current question
             doubt_input = st.text_area(
                 f"❓ Ask a Doubt on Q.{q_num_now}:",
                 height=75,
@@ -1221,19 +1581,21 @@ elif nav_page == "🤖 PYQ Paper & Gemini Solver":
                     f"{item['day']} · Q.{item['q_num']} (Page {item['page']}){key_badge} — {item['paper']}",
                     expanded=(idx == 0),
                 ):
-                    st.markdown(item["solution"])
+                    st.markdown(format_formulas_readable(item["solution"]))
                     if st.button("📌 Copy Formula to Vault", key=f"copy_f_{idx}"):
                         day_digits = int(item["day"].split()[-1])
+                        only_formula = extract_formula_section(item["solution"])
                         save_formula_entry_gh(
                             GITHUB_TOKEN,
                             GITHUB_REPO,
                             GITHUB_BRANCH,
                             day_num=day_digits,
                             entry_date=date.today(),
-                            subject=f"PYQ Q.{item['q_num']} ({item['paper']})",
-                            text=item["solution"],
+                            subject=f"PYQ Q.{item['q_num']} ({item['paper']}) Formula",
+                            text=only_formula,
+                            auto_render_formula_image=True,
                         )
-                        st.success("Saved to Formula Vault!")
+                        st.success("Saved Formula section & formula card image to Formula Vault!")
 
 # ==========================================
 # SECTION 3: FORMULA VAULT & CONSOLIDATED PDF
@@ -1255,8 +1617,13 @@ elif nav_page == "📐 Formula Vault & PDF":
         f_notes = st.text_area(
             "Typed Key Formulas / Takeaways (Optional):",
             height=110,
-            placeholder="Write any extra formulas or rules you learned today...",
+            placeholder="Write formulas with units/symbols (e.g., Flux J = -D dC/dx [mol/m^2.s])...",
             key="f_notes",
+        )
+        add_formula_pic = st.checkbox(
+            "Include visual formula card picture in vault",
+            value=True,
+            key="chk_formula_pic",
         )
         f_files = st.file_uploader(
             "Upload Formula Sheet Photos or PDF (PNG, JPG, PDF):",
@@ -1280,6 +1647,7 @@ elif nav_page == "📐 Formula Vault & PDF":
                             subject=f_subject,
                             text=f_notes,
                             uploaded_files=f_files,
+                            auto_render_formula_image=bool(add_formula_pic and f_notes.strip()),
                         )
                         day_key = f"Day {f_day_num}"
                         if day_key in tracker_data:
