@@ -1,5 +1,15 @@
 [
     {
+        "timestamp": "2026-12-03 10:18",
+        "day": "Day 1",
+        "paper": "BT.pdf",
+        "page": 18,
+        "q_num": 26,
+        "official_key": "D (MCQ, BT, 1M)",
+        "prompt": "Solve ONLY Question 26 from Page 18 concisely.",
+        "solution": "### 1. Logic\n- **Cas9 protein**, **CRISPR repeats**, and **PAM sequences** are naturally occurring parts of bacterial/archaeal defense systems.\n- **sgRNA (single guide RNA)** is an engineered chimeric RNA combining crRNA and tracrRNA, created for laboratory gene editing, making it artificial (not of natural origin).\n\n### 2. Formula\n- N/A (Conceptual biology question)\n\n### 3. Answer\n- (D) sgRNA\n\n### 4. Key Check\n- MATCH"
+    },
+    {
         "timestamp": "2026-12-03 10:17",
         "day": "Day 1",
         "paper": "BT.pdf",
