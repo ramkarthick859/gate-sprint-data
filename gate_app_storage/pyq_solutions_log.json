@@ -1,5 +1,15 @@
 [
     {
+        "timestamp": "2026-12-03 09:42",
+        "day": "Day 1",
+        "paper": "BT.pdf",
+        "page": 11,
+        "q_num": 13,
+        "official_key": "B (MCQ, BT, 1M)",
+        "prompt": "Solve Question 13 shown on this question paper page. Provide Logic, Formula, Answer, and Answer Key Verification.",
+        "solution": "### 1. Logic\nTo find which function has the highest area under the curve between $x = 0$ and $x = 10$, we need to compute the definite integral for each given option over the interval $[0, 10]$:\n\n1. **Option (A):** $y = x + 8$\n   $$\\text{Area} = \\int_{0}^{10} (x + 8) \\, dx = \\left[ \\frac{x^2}{2} + 8x \\right]_{0}^{10} = \\left(\\frac{100}{2} + 8(10)\\right) - 0 = 50 + 80 = 130$$\n\n2. **Option (B):** $y = 3x$\n   $$\\text{Area} = \\int_{0}^{10} 3x \\, dx = \\left[ \\frac{3x^2}{2} \\right]_{0}^{10} = \\frac{3(100)}{2} - 0 = 150$$\n\n3. **Option (C):** $y = 2x + 1$\n   $$\\text{Area} = \\int_{0}^{10} (2x + 1) \\, dx = \\left[ x^2 + x \\right]_{0}^{10} = (100 + 10) - 0 = 110$$\n\n4. **Option (D):** $y = x + 2$\n   $$\\text{Area} = \\int_{0}^{10} (x + 2) \\, dx = \\left[ \\frac{x^2}{2} + 2x \\right]_{0}^{10} = \\left(\\frac{100}{2} + 2(10)\\right) - 0 = 50 + 20 = 70$$\n\nComparing the computed areas:\n- (A) $130$\n- (B) $150$\n- (C) $110$\n- (D) $70$\n\nOption (B) yields the highest area of $150$.\n\n---\n\n### 2. Formula\n$$\\text{Area} = \\int_{a}^{b} f(x) \\, dx$$\nWhere:\n- $a = 0$ (lower limit)\n- $b = 10$ (upper limit)\n- $f(x)$ is the given function.\n\n---\n\n### 3. Answer\n**(B)** $y = 3x$\n\n---\n\n### 4. Answer Key Verification\nOfficial GATE Key for Q.13: `B (MCQ, BT, 1M)`\n\nOur derived answer is **(B)**, which **MATCHES** the official answer key."
+    },
+    {
         "timestamp": "2026-12-03 09:38",
         "day": "Day 1",
         "paper": "BT.pdf",
