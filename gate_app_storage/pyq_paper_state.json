@@ -1,0 +1,11 @@
+{
+    "active_paper": "BT.pdf",
+    "papers": {
+        "BT.pdf": {
+            "gh_path": "gate_app_storage/saved_papers/BT.pdf",
+            "current_page": 1,
+            "last_q_num": 1,
+            "total_pages": 35
+        }
+    }
+}
