@@ -1,5 +1,15 @@
 [
     {
+        "timestamp": "2026-12-03 11:11",
+        "day": "Day 1",
+        "paper": "BT.pdf",
+        "page": 21,
+        "q_num": 35,
+        "official_key": "0.016 to 0.017 (NAT, BT, 1M)",
+        "prompt": "Doubt: explain the logic clearly",
+        "solution": "### Doubt Clarification (Q.35)\n**Question:** explain the logic clearly\n\nBased on **Page 21, Question 35**, here is the clear step-by-step logic for calculating specific activity:\n\n* **Definition of 1 IU:** $1\\ \\text{IU} = 1\\ \\mu\\text{mol}$ of substrate converted per minute ($\\mu\\text{mol min}^{-1}$).\n* **Find substrate conversion per minute:** \n  * Given rate = $10\\text{ mM per hour} = 10\\ \\mu\\text{mol mL}^{-1}\\text{ hr}^{-1}$.\n  * Per minute rate = $\\frac{10\\ \\mu\\text{mol mL}^{-1}}{60\\text{ min}} = 0.1667\\ \\text{IU mL}^{-1}$.\n* **Identify enzyme concentration:** Given as $10\\ \\mu\\text{g mL}^{-1}$.\n* **Calculate Specific Activity:**\n  * $\\text{Specific Activity} = \\frac{\\text{Activity (IU mL}^{-1}\\text{)}}{\\text{Enzyme Concentration (}\\mu\\text{g mL}^{-1}\\text{)}}$\n  * $\\text{Specific Activity} = \\frac{0.1667\\ \\text{IU mL}^{-1}}{10\\ \\mu\\text{g mL}^{-1}} = 0.01667\\ \\text{IU}\\ \\mu\\text{g}^{-1}$.\n* **Final Answer:** **0.017** (rounded to three decimal places)."
+    },
+    {
         "timestamp": "2026-12-03 11:09",
         "day": "Day 1",
         "paper": "BT.pdf",
